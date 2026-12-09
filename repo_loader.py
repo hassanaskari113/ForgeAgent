@@ -1,6 +1,8 @@
 import os
 import json
 
+import subprocess
+
 SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__"}
 MAX_CONTENT = 100_000  # ~100 KB cap per file
 
@@ -49,8 +51,48 @@ def load_snapshot(repo_path: str) -> dict:
         "repo": os.path.basename(os.path.abspath(repo_path)),
         "readme": readme,
         "files": files,
-        "git": {"commits": []},  # filled in Step 1.3b
+        "git": {"commits": load_git_history(repo_path)},
     }
+
+
+def load_git_history(repo_path: str, max_commits: int = 200) -> list[dict]:
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "-C",
+                repo_path,
+                "log",
+                f"-{max_commits}",
+                "--numstat",
+                "--pretty=format:@@%h|%an|%ad|%s",
+                "--date=short",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return []  # not a git repo, or git missing
+
+    commits = []
+    for line in out.splitlines():
+        if line.startswith("@@"):
+            h, author, date, msg = line[2:].split("|", 3)
+            commits.append(
+                {"hash": h, "author": author, "date": date, "message": msg, "files": []}
+            )
+        elif line.strip() and commits:
+            added, deleted, path = line.split("\t")
+            commits[-1]["files"].append(
+                {
+                    "path": path,
+                    "added": int(added) if added.isdigit() else 0,  # "-" = binary
+                    "deleted": int(deleted) if deleted.isdigit() else 0,
+                }
+            )
+    return commits
 
 
 if __name__ == "__main__":
