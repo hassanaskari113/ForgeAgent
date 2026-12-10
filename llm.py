@@ -2,6 +2,7 @@ import os
 import time
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+import asyncio
 
 load_dotenv()
 
@@ -34,6 +35,10 @@ def pace(seconds: float = 1.5):
     time.sleep(seconds)
 
 
+async def apace(seconds: float = 1.5):
+    await asyncio.sleep(seconds)
+
+
 def health_check():
     """Call the primary once; fail fast with a clear message."""
     try:
@@ -44,6 +49,15 @@ def health_check():
             f"LLM provider unreachable: {e}\n"
             "Check .env (URL, key, model) and your internet."
         )
+
+
+def agent_with_tools(tools: list):
+    """Agent client with tools bound BEFORE the fallback wrapper."""
+    primary = _client("AGENT", 0, 60).bind_tools(tools)
+    if os.getenv("AGENT_FALLBACK_MODEL"):
+        backup = _client("AGENT_FALLBACK", 0, 60).bind_tools(tools)
+        return primary.with_fallbacks([backup])
+    return primary
 
 
 if __name__ == "__main__":
