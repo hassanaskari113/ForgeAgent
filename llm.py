@@ -2,6 +2,7 @@ import os
 import time
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+import asyncio
 
 load_dotenv()
 
@@ -32,6 +33,10 @@ builder_llm = _with_backup("BUILDER", temperature=0.2, timeout=90)
 def pace(seconds: float = 1.5):
     """Small pause between calls to respect free-tier rate limits."""
     time.sleep(seconds)
+
+
+async def apace(seconds: float = 1.5):
+    await asyncio.sleep(seconds)
 
 
 def health_check():

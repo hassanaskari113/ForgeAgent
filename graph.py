@@ -4,16 +4,17 @@ from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph, END
 
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import SystemMessage, AIMessage
 from langgraph.graph.message import add_messages
 
-from llm import agent_with_tools
+from llm import agent_with_tools, apace
 from mcp_client import TOOLS
 
 SYSTEM_PROMPT = (
     "You analyze one code repository using the tools you are given. "
     "Always use a tool to get facts; never guess. "
     "File paths use '/'. Keep answers short and exact."
+    "If no tool can answer, say so plainly."
 )
 
 
@@ -22,9 +23,21 @@ class AgentState(TypedDict):
 
 
 async def agent_node(state: AgentState) -> dict:
-    llm = agent_with_tools(TOOLS)  # rebuilt each call: sees reloaded tools
-    await asyncio.sleep(1.5)  # pacing for free-tier limits
-    reply = await llm.ainvoke([SystemMessage(SYSTEM_PROMPT)] + state["messages"])
+    llm = agent_with_tools(TOOLS)
+    msgs = [SystemMessage(SYSTEM_PROMPT)] + state["messages"]
+    err = None
+    reply = None
+    for _ in range(2):  # one retry
+        try:
+            await apace()
+            reply = await llm.ainvoke(msgs)
+            break
+        except Exception as e:
+            err = e
+    if reply is None:
+        reply = AIMessage(f"The model failed twice: {err}")
+    if not reply.content and not reply.tool_calls:
+        reply = AIMessage("I have no tool that can answer this yet.")
     return {"messages": [reply]}
 
 
