@@ -23,11 +23,11 @@ def test_tools_over_stdio():
 
     # snapshot must never be visible to the LLM
     for t in tools.values():
-        assert "snapshot" not in t.input_schema.get("properties", {})
+        assert "snapshot" not in t.inputSchema.get("properties", {})
 
     # params exposed correctly
-    assert "pattern" in tools["list_files"].input_schema["properties"]
-    assert tools["get_file_contents"].input_schema["required"] == ["path"]
+    assert "pattern" in tools["list_files"].inputSchema["properties"]
+    assert tools["get_file_contents"].inputSchema["required"] == ["path"]
 
     # the wrapper injects the snapshot (fixture has 3 .py files)
     assert len(listed["files"]) == 3
