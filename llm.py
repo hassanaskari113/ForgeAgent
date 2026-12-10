@@ -46,6 +46,15 @@ def health_check():
         )
 
 
+def agent_with_tools(tools: list):
+    """Agent client with tools bound BEFORE the fallback wrapper."""
+    primary = _client("AGENT", 0, 60).bind_tools(tools)
+    if os.getenv("AGENT_FALLBACK_MODEL"):
+        backup = _client("AGENT_FALLBACK", 0, 60).bind_tools(tools)
+        return primary.with_fallbacks([backup])
+    return primary
+
+
 if __name__ == "__main__":
     health_check()
     print(builder_llm.invoke("Write a Python one-liner that adds two numbers.").content)
