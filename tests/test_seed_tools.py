@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 from tools import seed_count_lines_by_language
+from tools import seed_get_file_contents
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -29,4 +30,16 @@ def test_count_lines_by_language():
     s = snap()
     result = seed_count_lines_by_language.analyze(s)["languages"]
     assert sum(result.values()) == sum(f["lines"] for f in s["files"])
-    assert result["Python"] == 15  # replace 0 with your hand-checked number
+    assert result["Python"] == 15
+
+
+def test_get_file_contents_found():
+    r = seed_get_file_contents.analyze(
+        snap(), path="app/main.py"
+    )  # use a real fixture path
+    assert r["content"] and r["truncated"] is False
+
+
+def test_get_file_contents_missing():
+    r = seed_get_file_contents.analyze(snap(), path="nope.py")
+    assert r["error"] == "file not found"
