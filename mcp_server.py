@@ -2,6 +2,7 @@ import importlib.util
 import os
 import sys
 from pathlib import Path
+import inspect
 
 from dotenv import load_dotenv
 from fastmcp import FastMCP
@@ -40,6 +41,30 @@ def load_tool_modules() -> list:
 
 MODULES = load_tool_modules()
 print(f"loaded tools: {[m.SPEC['name'] for m in MODULES]}", file=sys.stderr)
+
+
+def make_wrapper(mod):
+    analyze = mod.analyze
+    sig = inspect.signature(analyze)
+    params = [p for name, p in sig.parameters.items() if name != "snapshot"]
+
+    def wrapper(**kwargs):
+        return analyze(SNAPSHOT, **kwargs)
+
+    wrapper.__signature__ = sig.replace(parameters=params)
+    wrapper.__annotations__ = {
+        p.name: p.annotation
+        for p in params
+        if p.annotation is not inspect.Parameter.empty
+    }
+    wrapper.__annotations__["return"] = dict
+    wrapper.__name__ = mod.SPEC["name"]
+    wrapper.__doc__ = mod.SPEC["description"]
+    return wrapper
+
+
+for m in MODULES:
+    mcp.tool(name=m.SPEC["name"], description=m.SPEC["description"])(make_wrapper(m))
 
 if __name__ == "__main__":
     mcp.run()
