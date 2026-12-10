@@ -1,6 +1,7 @@
 import os
 import json
 
+import fnmatch
 import subprocess
 
 SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__"}
@@ -17,6 +18,33 @@ LANGUAGES = {
 }
 
 
+SAFE_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
+SECRET_PATTERNS = [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa",
+    "id_rsa.*",
+    "id_ed25519",
+    "id_ed25519.*",
+    "*.keystore",
+    "credentials*",
+    "secrets.*",
+    ".npmrc",
+    ".pypirc",
+]
+
+
+def is_secret_file(name: str) -> bool:
+    name = name.lower()
+    if name in SAFE_TEMPLATES:
+        return False
+    return any(fnmatch.fnmatch(name, pat) for pat in SECRET_PATTERNS)
+
+
 def load_snapshot(repo_path: str) -> dict:
     files = []
     readme = ""
@@ -27,12 +55,15 @@ def load_snapshot(repo_path: str) -> dict:
             full = os.path.join(root, fname)
             rel = os.path.relpath(full, repo_path).replace("\\", "/")
             ext = os.path.splitext(fname)[1].lower()
-            try:
-                with open(full, "r", encoding="utf-8") as f:
-                    content = f.read(MAX_CONTENT)
-                lines = content.count("\n") + 1
-            except (UnicodeDecodeError, OSError):
-                content, lines = None, 0  # binary or unreadable
+            if is_secret_file(fname):
+                content, lines = None, 0  # secret: metadata only, never opened
+            else:
+                try:
+                    with open(full, "r", encoding="utf-8") as f:
+                        content = f.read(MAX_CONTENT)
+                    lines = content.count("\n") + 1
+                except (UnicodeDecodeError, OSError):
+                    content, lines = None, 0  # binary or unreadable
 
             files.append(
                 {
