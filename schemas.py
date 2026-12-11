@@ -1,5 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
+from typing import Annotated, TypedDict
+from langgraph.graph.message import add_messages
 
 
 class Param(BaseModel):
@@ -43,3 +45,19 @@ class SandboxResult(BaseModel):
     ]
     detail: str = ""
     duration_ms: int = 0
+
+
+class ForgeState(TypedDict, total=False):
+    messages: Annotated[list, add_messages]
+    question: str
+    spec: ToolSpec | None
+    bundle: ForgeBundle | None
+    attempt: int
+    last_error: str
+    tool_name: str | None
+    status: Literal["answering", "forging", "registered", "failed", "declined"]
+    # Addendum fields
+    spec_approved: bool | None
+    code_approved: bool | None
+    human_feedback: str
+    duplicate_of: str | None
