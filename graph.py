@@ -4,7 +4,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph, END
 
-from langchain_core.messages import SystemMessage, AIMessage
+from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
 
 
 from llm import agent_with_tools, apace
@@ -18,6 +18,7 @@ from llm import builder_llm
 from schemas import ForgeBundle
 import sandbox
 from repo_loader import load_snapshot
+from mcp_client import reload as reload_mcp
 
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -313,6 +314,45 @@ def route_approve_code(state: ForgeState) -> str:
     return "note" if state.get("attempt", 0) < 3 else "no"
 
 
+async def register_tool(state: ForgeState) -> dict:
+    spec, bundle = state["spec"], state["bundle"]
+    path = TOOLS_DIR / f"{spec.name}.py"
+    path.write_text(bundle.code, encoding="utf-8")
+    spec_dict = spec.model_dump()
+    registry.add_tool(
+        spec.name,
+        spec.description,
+        spec_dict["params"],
+        str(path),
+        bundle.code,
+        len(bundle.tests),
+        state.get("attempt", 0),
+    )
+    registry.cache_put(
+        registry.spec_hash(spec_dict),
+        bundle.code,
+        [t.model_dump() for t in bundle.tests],
+    )
+    registry.log_run(
+        state.get("question", ""),
+        spec.name,
+        spec_dict,
+        state.get("attempt", 0),
+        "registered",
+    )
+    return {"tool_name": spec.name, "status": "registered"}
+
+
+async def reload_tools(state: ForgeState) -> dict:
+    await reload_mcp()
+    name = state["tool_name"]
+    note = (
+        f"Tool {name} is now available. "
+        f"Use it to answer the original question: {state.get('question', '')}"
+    )
+    return {"messages": [HumanMessage(note)]}
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -326,7 +366,8 @@ def build_graph():
     g.add_node("sandbox_test", sandbox_test)
     g.add_node("fix_code", fix_code)
     g.add_node("approve_code", approve_code)
-    g.add_node("register", lambda s: {})  # stub until 3.9
+    g.add_node("register", register_tool)
+    g.add_node("reload", reload_tools)
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
@@ -358,7 +399,8 @@ def build_graph():
         {"yes": "register", "no": "fail", "note": "write_code"},
     )
     g.add_edge("fix_code", "write_code")
-    g.add_edge("register", END)  # temporary
+    g.add_edge("register", "reload")
+    g.add_edge("reload", "agent")
     g.add_edge("fail", "agent")  # agent answers with existing tools
 
     return g.compile(checkpointer=MemorySaver())
