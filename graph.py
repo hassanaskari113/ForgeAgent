@@ -264,10 +264,19 @@ async def static_check_node(state: ForgeState) -> dict:
     return {"last_error": f"{res.error_type}: {res.detail}"}
 
 
+def _is_trivial(expected: dict) -> bool:
+    return all(v in (0, [], {}, "", None) for v in expected.values())
+
+
 async def sandbox_test(state: ForgeState) -> dict:
     if not state.get("bundle"):
         return {"last_error": state.get("last_error") or "no code produced"}
     bundle, spec = state["bundle"], state["spec"]
+    if all(_is_trivial(t.expected) for t in bundle.tests):
+        return {
+            "last_error": "test_failed: tests are trivial; add a test whose "
+            "expected result is non-empty and verified by hand from the fixture"
+        }
     for t in bundle.tests:
         snap = _snapshot(t.fixture)
         res, out = sandbox.run_code(bundle.code, snap, t.params)
