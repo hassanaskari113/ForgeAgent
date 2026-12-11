@@ -27,9 +27,12 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 SYSTEM_PROMPT = (
     "You analyze one code repository using the tools you are given. "
-    "Always use a tool to get facts; never guess. "
-    "File paths use '/'. Keep answers short and exact."
-    "If no tool fits, call request_new_tool. Never guess."
+    "Always use a tool to get facts; never guess or count by hand. "
+    "File paths use '/'. Keep answers short and exact. "
+    "You can only READ the repo. You cannot edit files; say so if asked. "
+    "If NO existing tool can compute the answer directly (for example counting "
+    "TODO comments, or any search or statistic), you MUST call request_new_tool. "
+    "Reading files one by one and counting yourself is not allowed."
 )
 
 
