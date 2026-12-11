@@ -33,18 +33,28 @@ SYSTEM_PROMPT = (
     "If NO existing tool can compute the answer directly (for example counting "
     "TODO comments, or any search or statistic), you MUST call request_new_tool. "
     "Reading files one by one and counting yourself is not allowed."
+    "When you request a tool, make it specific to the question (for example "
+    "count_todo_comments, counting only real comments, not text inside strings) "
+    "and name result keys clearly, such as total and by_file."
+    "Only add parameters the question needs; a simple count needs none."
 )
 
 
 BUILDER_PROMPT = """You write one Python tool file for a repo analyzer.
 Contract:
-- Define SPEC = {{"name": ..., "description": ..., "seed": False}}
+- Define SPEC exactly like this (note the capital F): SPEC = {{"name": "<tool name>", "description": "<one line>", "seed": False}}
 - Define analyze(snapshot: dict, <typed params>) -> dict
 - snapshot["files"] is a list of {{path, ext, language, size, lines, content}}; content may be None.
 - Return a dict whose keys are EXACTLY: {keys}
 - Allowed imports only: json, re, math, statistics, collections, itertools, functools, datetime, typing, ast, fnmatch.
 - No file access, no eval/exec/open, no dunder attributes. Never raise: return {{"error": "..."}}.
 - Count only REAL comments, not text inside strings. Handle '#' and '//' comment styles.
+- Do NOT import os, sys, pathlib or anything else not in the allowed list. You never need them:
+  the snapshot already holds every file's path and content. For a file name use f["path"].split("/")[-1].
+- The ONLY imports you may use are: json, re, math, statistics, collections, itertools, functools, datetime, typing, ast, fnmatch.
+- Write the complete file: SPEC, then analyze(snapshot: dict, ...) -> dict. Nothing else at top level.
+- This is Python, not JSON: write True/False/None, never true/false/null.
+- Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
 Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
 Expected values must be ones you can verify by hand from the fixture.
 
@@ -182,6 +192,9 @@ def route_approve_spec(state: ForgeState) -> str:
 
 
 async def fail_gracefully(state: ForgeState) -> dict:
+    print(
+        "FORGE FAILED:", state.get("status"), "|", state.get("last_error"), flush=True
+    )
     spec = state.get("spec")
     name = spec.name if spec else None
     if state.get("status") == "declined":
@@ -211,7 +224,8 @@ async def write_code(state: ForgeState) -> dict:
     if state.get("last_error") and state.get("bundle"):
         feedback = (
             f"\nPrevious attempt failed:\n{state['last_error']}\n"
-            f"Previous code:\n{state['bundle'].code}\nFix it."
+            f"Previous code:\n{state['bundle'].code}\n"
+            f"Fix it. Remove any import that is not in the allowed list."
         )
     prompt = BUILDER_PROMPT.format(
         keys=", ".join(spec.result_keys),
@@ -221,7 +235,9 @@ async def write_code(state: ForgeState) -> dict:
     )
     await apace()
     try:
-        bundle = await builder_llm.with_structured_output(ForgeBundle).ainvoke(prompt)
+        bundle = await builder_llm.with_structured_output(
+            ForgeBundle, method="function_calling"
+        ).ainvoke(prompt)
     except Exception as e:
         return {"last_error": f"schema_mismatch: builder output invalid: {e}"}
     return {"bundle": bundle, "last_error": ""}
@@ -232,6 +248,8 @@ def _snapshot(fixture: str) -> dict:
 
 
 def _matches(actual: dict, expected: dict, mode: str) -> bool:
+    if not expected:
+        return False
     if mode == "equals":
         return actual == expected
     return all(k in actual and actual[k] == v for k, v in expected.items())
@@ -359,6 +377,10 @@ async def reload_tools(state: ForgeState) -> dict:
     return {"messages": [HumanMessage(note)]}
 
 
+def route_fail(state: ForgeState) -> str:
+    return "agent" if state.get("status") == "declined" else "end"
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -407,6 +429,8 @@ def build_graph():
     g.add_edge("fix_code", "write_code")
     g.add_edge("register", "reload")
     g.add_edge("reload", "agent")
-    g.add_edge("fail", "agent")  # agent answers with existing tools
+    g.add_conditional_edges(
+        "fail", route_fail, {"agent": "agent", "end": END}
+    )  # agent answers with existing tools
 
     return g.compile(checkpointer=MemorySaver())
