@@ -55,6 +55,7 @@ Contract:
 - Write the complete file: SPEC, then analyze(snapshot: dict, ...) -> dict. Nothing else at top level.
 - This is Python, not JSON: write True/False/None, never true/false/null.
 - Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
+- Tests run on the FIXTURE files shown below. Use their exact paths in expected, and work out expected values by reading those files line by line. Never invent file names.
 Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
 Expected values must be ones you can verify by hand from the fixture.
 
@@ -215,7 +216,12 @@ async def retrieve_context(state: ForgeState) -> dict:
     examples = []
     for p in sorted(TOOLS_DIR.glob("seed_*.py")):
         examples.append(f"# {p.name}\n{p.read_text(encoding='utf-8')}")
-    return {"examples": "\n\n".join(examples)}
+    snap = _snapshot("tiny_repo_v1")
+    fixture = ["\n=== FIXTURE tiny_repo_v1 (tests run on exactly these files) ==="]
+    for f in snap["files"]:
+        if f.get("content") is not None:
+            fixture.append(f"--- {f['path']} ---\n{f['content']}")
+    return {"examples": "\n\n".join(examples) + "\n".join(fixture)}
 
 
 async def write_code(state: ForgeState) -> dict:
