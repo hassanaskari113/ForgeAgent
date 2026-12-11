@@ -1,4 +1,5 @@
 import registry
+import os
 
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
@@ -291,6 +292,8 @@ def _code_card(state) -> str:
 
 
 async def approve_code(state: ForgeState) -> dict:
+    if os.getenv("SKIP_CODE_APPROVAL") == "1":
+        return {"code_approved": True, "human_feedback": ""}
     answer = str(interrupt({"type": "approve_code", "card": _code_card(state)})).strip()
     low = answer.lower()
     if low in ("y", "yes"):

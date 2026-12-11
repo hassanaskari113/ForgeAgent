@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 
 from langchain_core.messages import HumanMessage
 
@@ -33,7 +34,12 @@ async def main():
         action="store_true",
         help="skip approvals (eval and tests only)",
     )
+    parser.add_argument(
+        "--no-code-approval", action="store_true", help="skip approval 2 (code) only"
+    )
     args = parser.parse_args()
+    if args.no_code_approval or args.auto_approve:
+        os.environ["SKIP_CODE_APPROVAL"] = "1"
 
     health_check()  # fail fast if the LLM is unreachable
     await reload()  # fill TOOLS from the MCP server
