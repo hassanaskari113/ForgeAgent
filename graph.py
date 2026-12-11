@@ -203,7 +203,7 @@ async def retrieve_context(state: ForgeState) -> dict:
 async def write_code(state: ForgeState) -> dict:
     spec = state["spec"]
     feedback = ""
-    if state.get("last_error"):
+    if state.get("last_error") and state.get("bundle"):
         feedback = (
             f"\nPrevious attempt failed:\n{state['last_error']}\n"
             f"Previous code:\n{state['bundle'].code}\nFix it."
@@ -215,8 +215,11 @@ async def write_code(state: ForgeState) -> dict:
         feedback=feedback,
     )
     await apace()
-    bundle = await builder_llm.with_structured_output(ForgeBundle).ainvoke(prompt)
-    return {"bundle": bundle}
+    try:
+        bundle = await builder_llm.with_structured_output(ForgeBundle).ainvoke(prompt)
+    except Exception as e:
+        return {"last_error": f"schema_mismatch: builder output invalid: {e}"}
+    return {"bundle": bundle, "last_error": ""}
 
 
 def _snapshot(fixture: str) -> dict:
@@ -230,6 +233,8 @@ def _matches(actual: dict, expected: dict, mode: str) -> bool:
 
 
 async def static_check_node(state: ForgeState) -> dict:
+    if not state.get("bundle"):
+        return {"last_error": state.get("last_error") or "no code produced"}
     res = sandbox.static_check(state["bundle"].code)
     if res.ok:
         return {"last_error": ""}
@@ -237,6 +242,8 @@ async def static_check_node(state: ForgeState) -> dict:
 
 
 async def sandbox_test(state: ForgeState) -> dict:
+    if not state.get("bundle"):
+        return {"last_error": state.get("last_error") or "no code produced"}
     bundle, spec = state["bundle"], state["spec"]
     for t in bundle.tests:
         snap = _snapshot(t.fixture)
@@ -266,6 +273,10 @@ def route_check(state: ForgeState) -> str:
     return "retry" if state.get("attempt", 0) < 3 else "give_up"
 
 
+async def fix_code(state: ForgeState) -> dict:
+    return {"attempt": state.get("attempt", 0) + 1}
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -277,6 +288,7 @@ def build_graph():
     g.add_node("write_code", write_code)
     g.add_node("static_check", static_check_node)
     g.add_node("sandbox_test", sandbox_test)
+    g.add_node("fix_code", fix_code)
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
@@ -295,11 +307,12 @@ def build_graph():
     g.add_conditional_edges(
         "static_check",
         route_check,
-        {"ok": "sandbox_test", "retry": "fail", "give_up": "fail"},
-    )  # retry -> fix_code in 3.7
-    g.add_conditional_edges(
-        "sandbox_test", route_check, {"ok": END, "retry": "fail", "give_up": "fail"}
+        {"ok": "sandbox_test", "retry": "fix_code", "give_up": "fail"},
     )
+    g.add_conditional_edges(
+        "sandbox_test", route_check, {"ok": END, "retry": "fix_code", "give_up": "fail"}
+    )
+    g.add_edge("fix_code", "write_code")
     g.add_edge("fail", "agent")  # agent answers with existing tools
 
     return g.compile(checkpointer=MemorySaver())
