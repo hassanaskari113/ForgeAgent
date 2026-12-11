@@ -1,11 +1,11 @@
 import registry
-from typing import Annotated, TypedDict
+
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph, END
 
 from langchain_core.messages import SystemMessage, AIMessage
-from langgraph.graph.message import add_messages
+
 
 from llm import agent_with_tools, apace
 from mcp_client import TOOLS
@@ -16,8 +16,11 @@ from langgraph.types import interrupt
 from pathlib import Path
 from llm import builder_llm
 from schemas import ForgeBundle
+import sandbox
+from repo_loader import load_snapshot
 
 TOOLS_DIR = Path(__file__).parent / "tools"
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 SYSTEM_PROMPT = (
@@ -216,6 +219,53 @@ async def write_code(state: ForgeState) -> dict:
     return {"bundle": bundle}
 
 
+def _snapshot(fixture: str) -> dict:
+    return load_snapshot(str(FIXTURES / fixture))
+
+
+def _matches(actual: dict, expected: dict, mode: str) -> bool:
+    if mode == "equals":
+        return actual == expected
+    return all(k in actual and actual[k] == v for k, v in expected.items())
+
+
+async def static_check_node(state: ForgeState) -> dict:
+    res = sandbox.static_check(state["bundle"].code)
+    if res.ok:
+        return {"last_error": ""}
+    return {"last_error": f"{res.error_type}: {res.detail}"}
+
+
+async def sandbox_test(state: ForgeState) -> dict:
+    bundle, spec = state["bundle"], state["spec"]
+    for t in bundle.tests:
+        snap = _snapshot(t.fixture)
+        res, out = sandbox.run_code(bundle.code, snap, t.params)
+        if not res.ok:
+            return {"last_error": f"{res.error_type}: {res.detail}"}
+        missing = [k for k in spec.result_keys if k not in out]
+        if missing:
+            return {
+                "last_error": f"schema_mismatch: missing keys {missing}, got {list(out)}"
+            }
+        res2, out2 = sandbox.run_code(bundle.code, snap, t.params)
+        if out2 != out:
+            return {
+                "last_error": f"nondeterministic: test {t.name} gave different outputs"
+            }
+        if not _matches(out, t.expected, t.match):
+            return {
+                "last_error": f"test_failed: {t.name} expected {t.expected}, got {out}"
+            }
+    return {"last_error": ""}
+
+
+def route_check(state: ForgeState) -> str:
+    if not state.get("last_error"):
+        return "ok"
+    return "retry" if state.get("attempt", 0) < 3 else "give_up"
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -225,12 +275,15 @@ def build_graph():
     g.add_node("fail", fail_gracefully)
     g.add_node("retrieve", retrieve_context)
     g.add_node("write_code", write_code)
+    g.add_node("static_check", static_check_node)
+    g.add_node("sandbox_test", sandbox_test)
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
         route_agent,
         {"tools": "tools", "forge": "build_spec", "end": END},
     )
+    g.add_edge("tools", "agent")
     g.add_conditional_edges(
         "build_spec", route_build_spec, {"new": "approve_spec", "duplicate": "agent"}
     )
@@ -238,8 +291,15 @@ def build_graph():
         "approve_spec", route_approve_spec, {"yes": "retrieve", "no": "fail"}
     )
     g.add_edge("retrieve", "write_code")
-    g.add_edge("write_code", END)  # temporary, replaced in 3.6
+    g.add_edge("write_code", "static_check")
+    g.add_conditional_edges(
+        "static_check",
+        route_check,
+        {"ok": "sandbox_test", "retry": "fail", "give_up": "fail"},
+    )  # retry -> fix_code in 3.7
+    g.add_conditional_edges(
+        "sandbox_test", route_check, {"ok": END, "retry": "fail", "give_up": "fail"}
+    )
     g.add_edge("fail", "agent")  # agent answers with existing tools
-    g.add_edge("tools", "agent")
 
     return g.compile(checkpointer=MemorySaver())
