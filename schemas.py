@@ -61,3 +61,4 @@ class ForgeState(TypedDict, total=False):
     code_approved: bool | None
     human_feedback: str
     duplicate_of: str | None
+    examples: str

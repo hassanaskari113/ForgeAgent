@@ -13,6 +13,11 @@ from langchain_core.tools import tool
 from schemas import ToolSpec, ForgeState
 from pydantic import ValidationError
 from langgraph.types import interrupt
+from pathlib import Path
+from llm import builder_llm
+from schemas import ForgeBundle
+
+TOOLS_DIR = Path(__file__).parent / "tools"
 
 
 SYSTEM_PROMPT = (
@@ -21,6 +26,26 @@ SYSTEM_PROMPT = (
     "File paths use '/'. Keep answers short and exact."
     "If no tool fits, call request_new_tool. Never guess."
 )
+
+
+BUILDER_PROMPT = """You write one Python tool file for a repo analyzer.
+Contract:
+- Define SPEC = {{"name": ..., "description": ..., "seed": False}}
+- Define analyze(snapshot: dict, <typed params>) -> dict
+- snapshot["files"] is a list of {{path, ext, language, size, lines, content}}; content may be None.
+- Return a dict whose keys are EXACTLY: {keys}
+- Allowed imports only: json, re, math, statistics, collections, itertools, functools, datetime, typing, ast, fnmatch.
+- No file access, no eval/exec/open, no dunder attributes. Never raise: return {{"error": "..."}}.
+- Count only REAL comments, not text inside strings. Handle '#' and '//' comment styles.
+Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
+Expected values must be ones you can verify by hand from the fixture.
+
+Tool to build:
+{spec}
+
+Examples of known-good tool files:
+{examples}
+{feedback}"""
 
 
 @tool(args_schema=ToolSpec)
@@ -165,6 +190,32 @@ async def fail_gracefully(state: ForgeState) -> dict:
     return {"messages": [AIMessage(text)]}
 
 
+async def retrieve_context(state: ForgeState) -> dict:
+    examples = []
+    for p in sorted(TOOLS_DIR.glob("seed_*.py")):
+        examples.append(f"# {p.name}\n{p.read_text(encoding='utf-8')}")
+    return {"examples": "\n\n".join(examples)}
+
+
+async def write_code(state: ForgeState) -> dict:
+    spec = state["spec"]
+    feedback = ""
+    if state.get("last_error"):
+        feedback = (
+            f"\nPrevious attempt failed:\n{state['last_error']}\n"
+            f"Previous code:\n{state['bundle'].code}\nFix it."
+        )
+    prompt = BUILDER_PROMPT.format(
+        keys=", ".join(spec.result_keys),
+        spec=spec.model_dump_json(indent=2),
+        examples=state.get("examples", ""),
+        feedback=feedback,
+    )
+    await apace()
+    bundle = await builder_llm.with_structured_output(ForgeBundle).ainvoke(prompt)
+    return {"bundle": bundle}
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -172,7 +223,8 @@ def build_graph():
     g.add_node("build_spec", build_spec)
     g.add_node("approve_spec", approve_spec)
     g.add_node("fail", fail_gracefully)
-    g.add_node("retrieve", lambda s: {})  # stub until 3.5
+    g.add_node("retrieve", retrieve_context)
+    g.add_node("write_code", write_code)
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
@@ -185,7 +237,8 @@ def build_graph():
     g.add_conditional_edges(
         "approve_spec", route_approve_spec, {"yes": "retrieve", "no": "fail"}
     )
-    g.add_edge("retrieve", END)  # temporary, replaced in 3.5
+    g.add_edge("retrieve", "write_code")
+    g.add_edge("write_code", END)  # temporary, replaced in 3.6
     g.add_edge("fail", "agent")  # agent answers with existing tools
     g.add_edge("tools", "agent")
 
