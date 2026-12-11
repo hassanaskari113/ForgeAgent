@@ -277,6 +277,42 @@ async def fix_code(state: ForgeState) -> dict:
     return {"attempt": state.get("attempt", 0) + 1}
 
 
+def _code_card(state) -> str:
+    b = state["bundle"]
+    tests = "\n".join(f"  PASS {t.name}: {t.expected}" for t in b.tests)
+    return (
+        f"\n--- Generated code for {state['spec'].name} ---\n"
+        f"{b.code}\n"
+        f"--- Tests (all passed) ---\n{tests}\n"
+        f"Attempts used: {state.get('attempt', 0)}\n"
+        f"Answer y (save), n (discard), or type a note to request changes."
+    )
+
+
+async def approve_code(state: ForgeState) -> dict:
+    answer = str(interrupt({"type": "approve_code", "card": _code_card(state)})).strip()
+    low = answer.lower()
+    if low in ("y", "yes"):
+        return {"code_approved": True, "human_feedback": ""}
+    if low in ("n", "no", ""):
+        return {"code_approved": False, "status": "declined"}
+    return {
+        "code_approved": None,
+        "human_feedback": answer,
+        "last_error": f"human_feedback: {answer}",
+        "attempt": state.get("attempt", 0) + 1,
+    }
+
+
+def route_approve_code(state: ForgeState) -> str:
+    if state.get("code_approved") is True:
+        return "yes"
+    if state.get("code_approved") is False:
+        return "no"
+    # a note: retry if attempts remain, else give up
+    return "note" if state.get("attempt", 0) < 3 else "no"
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -289,6 +325,8 @@ def build_graph():
     g.add_node("static_check", static_check_node)
     g.add_node("sandbox_test", sandbox_test)
     g.add_node("fix_code", fix_code)
+    g.add_node("approve_code", approve_code)
+    g.add_node("register", lambda s: {})  # stub until 3.9
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
@@ -310,9 +348,17 @@ def build_graph():
         {"ok": "sandbox_test", "retry": "fix_code", "give_up": "fail"},
     )
     g.add_conditional_edges(
-        "sandbox_test", route_check, {"ok": END, "retry": "fix_code", "give_up": "fail"}
+        "sandbox_test",
+        route_check,
+        {"ok": "approve_code", "retry": "fix_code", "give_up": "fail"},
+    )
+    g.add_conditional_edges(
+        "approve_code",
+        route_approve_code,
+        {"yes": "register", "no": "fail", "note": "write_code"},
     )
     g.add_edge("fix_code", "write_code")
+    g.add_edge("register", END)  # temporary
     g.add_edge("fail", "agent")  # agent answers with existing tools
 
     return g.compile(checkpointer=MemorySaver())
