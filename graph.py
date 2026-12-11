@@ -12,6 +12,7 @@ from mcp_client import TOOLS
 from langchain_core.tools import tool
 from schemas import ToolSpec, ForgeState
 from pydantic import ValidationError
+from langgraph.types import interrupt
 
 
 SYSTEM_PROMPT = (
@@ -124,11 +125,54 @@ def route_build_spec(state: ForgeState) -> str:
     return "new" if state.get("status") == "forging" else "duplicate"
 
 
+def _card(spec) -> str:
+    params = ", ".join(f"{p.name}:{p.type}" for p in spec.params) or "none"
+    return (
+        f"\n--- New tool request ---\n"
+        f"Name:        {spec.name}\n"
+        f"Description: {spec.description}\n"
+        f"Parameters:  {params}\n"
+        f"Returns:     {spec.returns}\n"
+        f"Result keys: {', '.join(spec.result_keys)}\n"
+    )
+
+
+async def approve_spec(state: ForgeState) -> dict:
+    answer = interrupt({"type": "approve_spec", "card": _card(state["spec"])})
+    if str(answer).strip().lower() in ("y", "yes", "true"):
+        return {"spec_approved": True}
+    return {"spec_approved": False, "status": "declined"}
+
+
+def route_approve_spec(state: ForgeState) -> str:
+    return "yes" if state.get("spec_approved") else "no"
+
+
+async def fail_gracefully(state: ForgeState) -> dict:
+    spec = state.get("spec")
+    name = spec.name if spec else None
+    if state.get("status") == "declined":
+        registry.log_run(
+            state.get("question", ""),
+            name,
+            spec.model_dump() if spec else {},
+            0,
+            "declined",
+        )
+        text = "Tool creation was declined. I will answer with existing tools if I can."
+    else:
+        text = f"Tool creation failed: {state.get('last_error', 'unknown error')}"
+    return {"messages": [AIMessage(text)]}
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
     g.add_node("tools", tool_node)
     g.add_node("build_spec", build_spec)
+    g.add_node("approve_spec", approve_spec)
+    g.add_node("fail", fail_gracefully)
+    g.add_node("retrieve", lambda s: {})  # stub until 3.5
     g.set_entry_point("agent")
     g.add_conditional_edges(
         "agent",
@@ -136,10 +180,13 @@ def build_graph():
         {"tools": "tools", "forge": "build_spec", "end": END},
     )
     g.add_conditional_edges(
-        "build_spec",
-        route_build_spec,
-        {"new": END, "duplicate": "agent"},  # "new" -> approve_spec in 3.4
+        "build_spec", route_build_spec, {"new": "approve_spec", "duplicate": "agent"}
     )
+    g.add_conditional_edges(
+        "approve_spec", route_approve_spec, {"yes": "retrieve", "no": "fail"}
+    )
+    g.add_edge("retrieve", END)  # temporary, replaced in 3.5
+    g.add_edge("fail", "agent")  # agent answers with existing tools
     g.add_edge("tools", "agent")
 
     return g.compile(checkpointer=MemorySaver())
