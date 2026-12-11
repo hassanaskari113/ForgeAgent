@@ -1,3 +1,4 @@
+import registry
 from typing import Annotated, TypedDict
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
@@ -10,6 +11,7 @@ from llm import agent_with_tools, apace
 from mcp_client import TOOLS
 from langchain_core.tools import tool
 from schemas import ToolSpec, ForgeState
+from pydantic import ValidationError
 
 
 SYSTEM_PROMPT = (
@@ -73,8 +75,53 @@ def route_agent(state: ForgeState):
     return "tools"
 
 
-async def build_spec(state: ForgeState):
-    return {"status": "forging"}
+def _forge_call(state):
+    """Find the request_new_tool call in the last AI message."""
+    for c in state["messages"][-1].tool_calls:
+        if c["name"] == "request_new_tool":
+            return c
+    return None
+
+
+async def build_spec(state: ForgeState) -> dict:
+    call = _forge_call(state)
+    question = next((m.content for m in state["messages"] if m.type == "human"), "")
+    reply = ToolMessage(content="", tool_call_id=call["id"])
+
+    try:
+        spec = ToolSpec(**call["args"])
+    except ValidationError as e:
+        reply.content = f"Invalid tool spec: {e}. Fix it or answer without a tool."
+        return {"messages": [reply], "status": "answering", "duplicate_of": None}
+
+    spec_dict = spec.model_dump()
+    h = registry.spec_hash(spec_dict)
+
+    dup = None
+    if registry.tool_exists(spec.name):
+        dup = spec.name
+    elif registry.cache_get(h):
+        dup = spec.name  # same spec built before
+
+    if dup:
+        registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")
+        reply.content = f"Tool {dup} already does this, use it."
+        return {"messages": [reply], "status": "answering", "duplicate_of": dup}
+
+    reply.content = "Spec accepted. Waiting for approval."
+    return {
+        "messages": [reply],
+        "question": question,
+        "spec": spec,
+        "status": "forging",
+        "duplicate_of": None,
+        "attempt": 0,
+        "last_error": "",
+    }
+
+
+def route_build_spec(state: ForgeState) -> str:
+    return "new" if state.get("status") == "forging" else "duplicate"
 
 
 def build_graph():
@@ -88,6 +135,11 @@ def build_graph():
         route_agent,
         {"tools": "tools", "forge": "build_spec", "end": END},
     )
+    g.add_conditional_edges(
+        "build_spec",
+        route_build_spec,
+        {"new": END, "duplicate": "agent"},  # "new" -> approve_spec in 3.4
+    )
     g.add_edge("tools", "agent")
-    g.add_edge("build_spec", END)
+
     return g.compile(checkpointer=MemorySaver())
