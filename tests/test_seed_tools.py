@@ -17,7 +17,7 @@ def snap():
 
 def test_list_files_all():
     result = seed_list_files.analyze(snap())
-    assert len(result["files"]) == 5
+    assert len(result["files"]) == 6
 
 
 def test_list_files_pattern():
@@ -30,7 +30,7 @@ def test_count_lines_by_language():
     s = snap()
     result = seed_count_lines_by_language.analyze(s)["languages"]
     assert sum(result.values()) == sum(f["lines"] for f in s["files"])
-    assert result["Python"] == 15
+    assert result["Python"] == 17
 
 
 def test_get_file_contents_found():
