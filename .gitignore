@@ -7,3 +7,6 @@ chroma_db/
 .idea/
 .vscode/
 forge.db
+tools/*.py
+!tools/seed_*.py
+!tools/__init__.py
