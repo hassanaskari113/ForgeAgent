@@ -1,0 +1,20 @@
+[
+  {"id": "q01", "repo": "fixture", "category": "seed", "question": "How many files are in the repo?", "expected": 6, "match": "equals"},
+  {"id": "q02", "repo": "fixture", "category": "seed", "question": "How many Python files are there?", "expected": 3, "match": "equals"},
+  {"id": "q03", "repo": "fixture", "category": "seed", "question": "How many lines of Python code are there in total?", "expected": 17, "match": "equals"},
+  {"id": "q04", "repo": "fixture", "category": "seed", "question": "How many lines of JavaScript are there?", "expected": 3, "match": "equals"},
+  {"id": "q05", "repo": "fixture", "category": "forge", "question": "Which file is the largest by size in bytes?", "expected": "app/main.py", "match": "contains"},
+  {"id": "q06", "repo": "fixture", "category": "seed", "question": "How many lines does app/main.py have?", "expected": 10, "match": "equals"},
+  {"id": "q07", "repo": "fixture", "category": "seed", "question": "How many lines of Markdown are there?", "expected": 2, "match": "equals"},
+  {"id": "q08", "repo": "fixture", "category": "seed", "question": "Which JavaScript files are in the repo?", "expected": "app/config.js", "match": "contains"},
+  {"id": "q09", "repo": "fixture", "category": "seed", "question": "How many lines are there in total across all files?", "expected": 22, "match": "equals"},
+  {"id": "q10", "repo": "fixture", "category": "forge", "question": "How many TODO comments are there?", "expected": 4, "match": "equals"},
+  {"id": "q11", "repo": "fixture", "category": "forge", "question": "How many FIXME comments are there?", "expected": 1, "match": "equals"},
+  {"id": "q12", "repo": "fixture", "category": "forge", "question": "How many TODO and FIXME comments are there combined?", "expected": 5, "match": "equals"},
+  {"id": "q13", "repo": "fixture", "category": "forge", "question": "How many TODO comments are in app/main.py?", "expected": 1, "match": "equals"},
+  {"id": "q14", "repo": "fixture", "category": "forge", "question": "How many files contain at least one TODO comment?", "expected": 4, "match": "equals"},
+  {"id": "q15", "repo": "fixture", "category": "forge", "question": "How many TODO comments are in Python files?", "expected": 3, "match": "equals"},
+  {"id": "q16", "repo": "invoicebot", "category": "docs", "question": "How often does the watcher check the inbox folder?", "expected": "30", "match": "contains"},
+  {"id": "q17", "repo": "invoicebot", "category": "docs", "question": "Which database does the project store results in?", "expected": "SQLite", "match": "contains"},
+  {"id": "q18", "repo": "invoicebot", "category": "docs", "question": "What is the default currency?", "expected": "USD", "match": "contains"}
+]

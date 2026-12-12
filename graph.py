@@ -1,6 +1,7 @@
 import registry
 import os
-
+import json
+import rag
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph, END
@@ -15,14 +16,23 @@ from schemas import ToolSpec, ForgeState
 from pydantic import ValidationError
 from langgraph.types import interrupt
 from pathlib import Path
-from llm import builder_llm
-from schemas import ForgeBundle
+from llm import agent_llm, builder_structured
+from schemas import ForgeBundle, TestCase
 import sandbox
 from repo_loader import load_snapshot
 from mcp_client import reload as reload_mcp
 
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
+DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.85"))
+
+JUDGE_PROMPT = (
+    "Existing tool:\n{old}\n\nNew tool request:\n{new}\n\n"
+    "Would the existing tool return the SAME answer to the question the new "
+    "tool is meant to answer? Different counted unit (files vs comments), "
+    "different filter, or different result shape means NO. "
+    "Reply with exactly one word: YES or NO."
+)
 
 
 SYSTEM_PROMPT = (
@@ -37,6 +47,12 @@ SYSTEM_PROMPT = (
     "count_todo_comments, counting only real comments, not text inside strings) "
     "and name result keys clearly, such as total and by_file."
     "Only add parameters the question needs; a simple count needs none."
+    "For questions about what the project is, how it works or what its "
+    "docs and comments say, use search_repo_docs; do NOT forge a tool for that."
+    " If list_files or count_lines_by_language already returns the data "
+    "(file counts, line counts per file or per language), use them and do "
+    "the simple counting or comparison yourself. Forge a tool only for "
+    "analysis of file CONTENT or data the seed tools do not return."
 )
 
 
@@ -55,6 +71,7 @@ Contract:
 - Write the complete file: SPEC, then analyze(snapshot: dict, ...) -> dict. Nothing else at top level.
 - This is Python, not JSON: write True/False/None, never true/false/null.
 - Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
+- If a test expects a per-file dict, it must list EVERY path in the snapshot, including files whose content is None (value 0).
 - Tests run on the FIXTURE files shown below. Use their exact paths in expected, and work out expected values by reading those files line by line. Never invent file names.
 Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
 Expected values must be ones you can verify by hand from the fixture.
@@ -67,6 +84,24 @@ Examples of known-good tool files:
 {feedback}"""
 
 
+MIN_DOC_SCORE = 0.3
+_docs_ready = False
+
+
+async def _same_job(old_name, old_desc, spec) -> bool:
+    prompt = JUDGE_PROMPT.format(
+        old=f"{old_name}: {old_desc}",
+        new=f"{spec.name}: {spec.description}. Result keys: "
+        f"{', '.join(spec.result_keys)}",
+    )
+    try:
+        await apace()
+        reply = await agent_llm.ainvoke(prompt)
+        return str(reply.content).strip().upper().startswith("YES")
+    except Exception:
+        return False  # fail open: never block a forge because the judge failed
+
+
 @tool(args_schema=ToolSpec)
 def request_new_tool(**kwargs) -> str:
     """Call this ONLY when no existing tool can answer the question.
@@ -74,8 +109,34 @@ def request_new_tool(**kwargs) -> str:
     return "forge requested"  # never actually executed
 
 
+def _ensure_docs_indexed() -> bool:
+    global _docs_ready
+    if _docs_ready:
+        return True
+    repo = os.getenv("REPO_PATH")
+    if not repo:
+        return False
+    rag.index_repo_docs(load_snapshot(repo))
+    _docs_ready = True
+    return True
+
+
+@tool
+def search_repo_docs(query: str, k: int = 4) -> str:
+    """Search the repo's README, docs and code comments by meaning.
+    Use for questions about what the project does or how it works."""
+    if not _ensure_docs_indexed():
+        return "Docs search is unavailable: no repo is configured."
+    hits = [
+        h for h in rag.search(rag.REPO_DOCS, query, k) if h["score"] >= MIN_DOC_SCORE
+    ]
+    if not hits:
+        return "No relevant documentation found."
+    return json.dumps([{"source": h["source"], "snippet": h["snippet"]} for h in hits])
+
+
 async def agent_node(state: ForgeState) -> dict:
-    llm = agent_with_tools(TOOLS + [request_new_tool])
+    llm = agent_with_tools(TOOLS + [request_new_tool, search_repo_docs])
     msgs = [SystemMessage(SYSTEM_PROMPT)] + state["messages"]
     err = None
     reply = None
@@ -95,7 +156,7 @@ async def agent_node(state: ForgeState) -> dict:
 
 async def tool_node(state: ForgeState) -> dict:
     """Run every tool call the LLM asked for, reading the LIVE TOOLS list."""
-    by_name = {t.name: t for t in TOOLS}
+    by_name = {t.name: t for t in TOOLS + [search_repo_docs]}
     results = []
     for call in state["messages"][-1].tool_calls:
         t = by_name.get(call["name"])
@@ -143,15 +204,48 @@ async def build_spec(state: ForgeState) -> dict:
     h = registry.spec_hash(spec_dict)
 
     dup = None
+    cached = None
     if registry.tool_exists(spec.name):
         dup = spec.name
-    elif registry.cache_get(h):
-        dup = spec.name  # same spec built before
+    else:
+        cached = registry.cache_get(h)
+        if not cached:
+            cands = [
+                (t["name"], rag.spec_text(t["name"], t["description"]))
+                for t in registry.list_tools()
+            ]
+            name, score = rag.most_similar(
+                rag.spec_text(spec.name, spec.description, spec.result_keys), cands
+            )
+            if name and score >= DUP_THRESHOLD:
+                old = next(t for t in registry.list_tools() if t["name"] == name)
+                if await _same_job(name, old["description"], spec):
+                    dup = name
 
     if dup:
         registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")
         reply.content = f"Tool {dup} already does this, use it."
         return {"messages": [reply], "status": "answering", "duplicate_of": dup}
+
+    if cached:
+        bundle = ForgeBundle(
+            code=cached["code"], tests=[TestCase(**t) for t in cached["tests"]]
+        )
+        reply.content = (
+            "This spec was built before. Replaying the saved build; "
+            "code approval is still required."
+        )
+        return {
+            "messages": [reply],
+            "question": question,
+            "spec": spec,
+            "bundle": bundle,
+            "status": "forging",
+            "duplicate_of": None,
+            "attempt": 0,
+            "last_error": "",
+            "replay": True,
+        }
 
     reply.content = "Spec accepted. Waiting for approval."
     return {
@@ -162,11 +256,14 @@ async def build_spec(state: ForgeState) -> dict:
         "duplicate_of": None,
         "attempt": 0,
         "last_error": "",
+        "replay": False,
     }
 
 
 def route_build_spec(state: ForgeState) -> str:
-    return "new" if state.get("status") == "forging" else "duplicate"
+    if state.get("status") != "forging":
+        return "duplicate"
+    return "replay" if state.get("replay") else "new"
 
 
 def _card(spec) -> str:
@@ -213,14 +310,27 @@ async def fail_gracefully(state: ForgeState) -> dict:
 
 
 async def retrieve_context(state: ForgeState) -> dict:
-    examples = []
-    for p in sorted(TOOLS_DIR.glob("seed_*.py")):
-        examples.append(f"# {p.name}\n{p.read_text(encoding='utf-8')}")
+    spec = state["spec"]
+    rag.index_tool_templates(TOOLS_DIR)
+    found = rag.similar_templates(f"{spec.name}: {spec.description}", k=3)
+    if not found:
+        found = [
+            (p.name, p.read_text(encoding="utf-8"))
+            for p in sorted(TOOLS_DIR.glob("seed_*.py"))
+        ]
+    examples = [f"# {name}\n{code}" for name, code in found]
     snap = _snapshot("tiny_repo_v1")
     fixture = ["\n=== FIXTURE tiny_repo_v1 (tests run on exactly these files) ==="]
+    fixture.append(
+        "All paths in snapshot['files']: " + ", ".join(f["path"] for f in snap["files"])
+    )
     for f in snap["files"]:
         if f.get("content") is not None:
             fixture.append(f"--- {f['path']} ---\n{f['content']}")
+        else:
+            fixture.append(
+                f"--- {f['path']} --- (content is None, skipped by the loader)"
+            )
     return {"examples": "\n\n".join(examples) + "\n".join(fixture)}
 
 
@@ -241,9 +351,7 @@ async def write_code(state: ForgeState) -> dict:
     )
     await apace()
     try:
-        bundle = await builder_llm.with_structured_output(
-            ForgeBundle, method="function_calling"
-        ).ainvoke(prompt)
+        bundle = await builder_structured(ForgeBundle).ainvoke(prompt)
     except Exception as e:
         return {"last_error": f"schema_mismatch: builder output invalid: {e}"}
     return {"bundle": bundle, "last_error": ""}
@@ -419,7 +527,9 @@ def build_graph():
     )
     g.add_edge("tools", "agent")
     g.add_conditional_edges(
-        "build_spec", route_build_spec, {"new": "approve_spec", "duplicate": "agent"}
+        "build_spec",
+        route_build_spec,
+        {"new": "approve_spec", "replay": "static_check", "duplicate": "agent"},
     )
     g.add_conditional_edges(
         "approve_spec", route_approve_spec, {"yes": "retrieve", "no": "fail"}
