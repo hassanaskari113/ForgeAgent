@@ -36,8 +36,12 @@ def _conn(db_path=None) -> sqlite3.Connection:
 
 def spec_hash(spec: dict) -> str:
     """Same spec -> same hash. Sorted keys make dict order irrelevant."""
-    blob = json.dumps(spec, sort_keys=True)
-    return hashlib.sha256(blob.encode()).hexdigest()
+    core = {
+        "name": spec["name"],
+        "result_keys": sorted(spec.get("result_keys", [])),
+        "params": sorted((p["name"], p["type"]) for p in spec.get("params", [])),
+    }
+    return hashlib.sha256(json.dumps(core, sort_keys=True).encode()).hexdigest()
 
 
 def tool_exists(name: str, db_path=None) -> bool:

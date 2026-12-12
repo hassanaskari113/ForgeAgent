@@ -7,8 +7,9 @@ def test_tool_and_cache(tmp_path):
     r.add_tool("count_todos", "d", [], "tools/count_todos.py", "code", 3, 1, db_path=db)
     assert r.tool_exists("count_todos", db)
 
-    h = r.spec_hash({"a": 1, "b": 2})
-    assert h == r.spec_hash({"b": 2, "a": 1})
+    spec = {"name": "count_todos", "result_keys": ["total"], "params": []}
+    h = r.spec_hash(spec)
+    assert h == r.spec_hash(dict(reversed(list(spec.items()))))
     assert r.cache_get(h, db) is None
     r.cache_put(h, "code", [{"name": "t"}], db)
     assert r.cache_get(h, db)["code"] == "code"
