@@ -9,4 +9,4 @@ chroma_db/
 forge.db
 tools/*.py
 !tools/seed_*.py
-!tools/__init__.py
+!tools/__init__.pyrag_store/
