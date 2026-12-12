@@ -105,3 +105,27 @@ def index_repo_docs(snapshot, rag_dir=None):
     if texts:
         add_docs(REPO_DOCS, ids, texts, metas, rag_dir)
     return len(texts)
+
+
+def index_tool_templates(tools_dir, rag_dir=None):
+    ids, texts, metas = [], [], []
+    for p in sorted(tools_dir.glob("*.py")):
+        if p.name == "__init__.py":
+            continue
+        code = p.read_text(encoding="utf-8")
+        m = re.search(r'"description":\s*"([^"]+)"', code)
+        desc = m.group(1) if m else p.stem.replace("_", " ")
+        ids.append(p.name)
+        texts.append(f"{p.stem.replace('_', ' ')}: {desc}")
+        metas.append({"source": p.name, "code": code})
+    if texts:
+        add_docs(TOOL_TEMPLATES, ids, texts, metas, rag_dir)
+    return len(texts)
+
+
+def similar_templates(spec_text, k=3, rag_dir=None):
+    col = get_collection(TOOL_TEMPLATES, rag_dir)
+    if col.count() == 0:
+        return []
+    res = col.query(query_embeddings=embed([spec_text]), n_results=min(k, col.count()))
+    return [(m["source"], m["code"]) for m in res["metadatas"][0]]

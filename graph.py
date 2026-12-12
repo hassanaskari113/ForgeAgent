@@ -245,9 +245,15 @@ async def fail_gracefully(state: ForgeState) -> dict:
 
 
 async def retrieve_context(state: ForgeState) -> dict:
-    examples = []
-    for p in sorted(TOOLS_DIR.glob("seed_*.py")):
-        examples.append(f"# {p.name}\n{p.read_text(encoding='utf-8')}")
+    spec = state["spec"]
+    rag.index_tool_templates(TOOLS_DIR)
+    found = rag.similar_templates(f"{spec.name}: {spec.description}", k=3)
+    if not found:
+        found = [
+            (p.name, p.read_text(encoding="utf-8"))
+            for p in sorted(TOOLS_DIR.glob("seed_*.py"))
+        ]
+    examples = [f"# {name}\n{code}" for name, code in found]
     snap = _snapshot("tiny_repo_v1")
     fixture = ["\n=== FIXTURE tiny_repo_v1 (tests run on exactly these files) ==="]
     for f in snap["files"]:
