@@ -24,6 +24,7 @@ from mcp_client import reload as reload_mcp
 
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
+DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.85"))
 
 
 SYSTEM_PROMPT = (
@@ -179,6 +180,16 @@ async def build_spec(state: ForgeState) -> dict:
         dup = spec.name
     elif registry.cache_get(h):
         dup = spec.name  # same spec built before
+    else:
+        cands = [
+            (t["name"], rag.spec_text(t["name"], t["description"]))
+            for t in registry.list_tools()
+        ]
+        name, score = rag.most_similar(
+            rag.spec_text(spec.name, spec.description, spec.result_keys), cands
+        )
+        if name and score >= DUP_THRESHOLD:
+            dup = name
 
     if dup:
         registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")

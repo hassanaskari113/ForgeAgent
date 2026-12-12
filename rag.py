@@ -129,3 +129,18 @@ def similar_templates(spec_text, k=3, rag_dir=None):
         return []
     res = col.query(query_embeddings=embed([spec_text]), n_results=min(k, col.count()))
     return [(m["source"], m["code"]) for m in res["metadatas"][0]]
+
+
+def spec_text(name, description, result_keys=()):
+    return f"{name.replace('_', ' ')}: {description}. Returns: {', '.join(result_keys)}"
+
+
+def most_similar(text, candidates):
+    """candidates: list of (name, text). Returns (name, score) or (None, 0.0)."""
+    if not candidates:
+        return None, 0.0
+    vecs = embed([text] + [t for _, t in candidates])
+    q, rest = vecs[0], vecs[1:]
+    scores = [sum(a * b for a, b in zip(q, v)) for v in rest]
+    i = max(range(len(scores)), key=scores.__getitem__)
+    return candidates[i][0], round(scores[i], 3)
