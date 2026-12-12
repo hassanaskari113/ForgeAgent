@@ -16,7 +16,7 @@ from schemas import ToolSpec, ForgeState
 from pydantic import ValidationError
 from langgraph.types import interrupt
 from pathlib import Path
-from llm import builder_llm, agent_llm
+from llm import agent_llm, builder_structured
 from schemas import ForgeBundle, TestCase
 import sandbox
 from repo_loader import load_snapshot
@@ -351,9 +351,7 @@ async def write_code(state: ForgeState) -> dict:
     )
     await apace()
     try:
-        bundle = await builder_llm.with_structured_output(
-            ForgeBundle, method="function_calling"
-        ).ainvoke(prompt)
+        bundle = await builder_structured(ForgeBundle).ainvoke(prompt)
     except Exception as e:
         return {"last_error": f"schema_mismatch: builder output invalid: {e}"}
     return {"bundle": bundle, "last_error": ""}

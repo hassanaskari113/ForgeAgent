@@ -60,6 +60,18 @@ def agent_with_tools(tools: list):
     return primary
 
 
+def builder_structured(schema):
+    """Structured-output builder with the backup applied AFTER structuring."""
+    kw = dict(method="function_calling")
+    primary = _client("BUILDER", 0.2, 90).with_structured_output(schema, **kw)
+    if os.getenv("BUILDER_FALLBACK_MODEL"):
+        backup = _client("BUILDER_FALLBACK", 0.2, 90).with_structured_output(
+            schema, **kw
+        )
+        return primary.with_fallbacks([backup])
+    return primary
+
+
 if __name__ == "__main__":
     health_check()
     print(builder_llm.invoke("Write a Python one-liner that adds two numbers.").content)
