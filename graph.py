@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from langgraph.types import interrupt
 from pathlib import Path
 from llm import builder_llm
-from schemas import ForgeBundle
+from schemas import ForgeBundle, TestCase
 import sandbox
 from repo_loader import load_snapshot
 from mcp_client import reload as reload_mcp
@@ -59,6 +59,7 @@ Contract:
 - Write the complete file: SPEC, then analyze(snapshot: dict, ...) -> dict. Nothing else at top level.
 - This is Python, not JSON: write True/False/None, never true/false/null.
 - Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
+- If a test expects a per-file dict, it must list EVERY path in the snapshot, including files whose content is None (value 0).
 - Tests run on the FIXTURE files shown below. Use their exact paths in expected, and work out expected values by reading those files line by line. Never invent file names.
 Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
 Expected values must be ones you can verify by hand from the fixture.
@@ -176,25 +177,46 @@ async def build_spec(state: ForgeState) -> dict:
     h = registry.spec_hash(spec_dict)
 
     dup = None
+    cached = None
     if registry.tool_exists(spec.name):
         dup = spec.name
-    elif registry.cache_get(h):
-        dup = spec.name  # same spec built before
     else:
-        cands = [
-            (t["name"], rag.spec_text(t["name"], t["description"]))
-            for t in registry.list_tools()
-        ]
-        name, score = rag.most_similar(
-            rag.spec_text(spec.name, spec.description, spec.result_keys), cands
-        )
-        if name and score >= DUP_THRESHOLD:
-            dup = name
+        cached = registry.cache_get(h)
+        if not cached:
+            cands = [
+                (t["name"], rag.spec_text(t["name"], t["description"]))
+                for t in registry.list_tools()
+            ]
+            name, score = rag.most_similar(
+                rag.spec_text(spec.name, spec.description, spec.result_keys), cands
+            )
+            if name and score >= DUP_THRESHOLD:
+                dup = name
 
     if dup:
         registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")
         reply.content = f"Tool {dup} already does this, use it."
         return {"messages": [reply], "status": "answering", "duplicate_of": dup}
+
+    if cached:
+        bundle = ForgeBundle(
+            code=cached["code"], tests=[TestCase(**t) for t in cached["tests"]]
+        )
+        reply.content = (
+            "This spec was built before. Replaying the saved build; "
+            "code approval is still required."
+        )
+        return {
+            "messages": [reply],
+            "question": question,
+            "spec": spec,
+            "bundle": bundle,
+            "status": "forging",
+            "duplicate_of": None,
+            "attempt": 0,
+            "last_error": "",
+            "replay": True,
+        }
 
     reply.content = "Spec accepted. Waiting for approval."
     return {
@@ -205,11 +227,14 @@ async def build_spec(state: ForgeState) -> dict:
         "duplicate_of": None,
         "attempt": 0,
         "last_error": "",
+        "replay": False,
     }
 
 
 def route_build_spec(state: ForgeState) -> str:
-    return "new" if state.get("status") == "forging" else "duplicate"
+    if state.get("status") != "forging":
+        return "duplicate"
+    return "replay" if state.get("replay") else "new"
 
 
 def _card(spec) -> str:
@@ -267,9 +292,16 @@ async def retrieve_context(state: ForgeState) -> dict:
     examples = [f"# {name}\n{code}" for name, code in found]
     snap = _snapshot("tiny_repo_v1")
     fixture = ["\n=== FIXTURE tiny_repo_v1 (tests run on exactly these files) ==="]
+    fixture.append(
+        "All paths in snapshot['files']: " + ", ".join(f["path"] for f in snap["files"])
+    )
     for f in snap["files"]:
         if f.get("content") is not None:
             fixture.append(f"--- {f['path']} ---\n{f['content']}")
+        else:
+            fixture.append(
+                f"--- {f['path']} --- (content is None, skipped by the loader)"
+            )
     return {"examples": "\n\n".join(examples) + "\n".join(fixture)}
 
 
@@ -468,7 +500,9 @@ def build_graph():
     )
     g.add_edge("tools", "agent")
     g.add_conditional_edges(
-        "build_spec", route_build_spec, {"new": "approve_spec", "duplicate": "agent"}
+        "build_spec",
+        route_build_spec,
+        {"new": "approve_spec", "replay": "static_check", "duplicate": "agent"},
     )
     g.add_conditional_edges(
         "approve_spec", route_approve_spec, {"yes": "retrieve", "no": "fail"}

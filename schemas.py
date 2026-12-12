@@ -62,3 +62,4 @@ class ForgeState(TypedDict, total=False):
     human_feedback: str
     duplicate_of: str | None
     examples: str
+    replay: bool | None
