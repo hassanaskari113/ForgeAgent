@@ -1,6 +1,7 @@
 import registry
 import os
-
+import json
+import rag
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph, END
@@ -37,6 +38,8 @@ SYSTEM_PROMPT = (
     "count_todo_comments, counting only real comments, not text inside strings) "
     "and name result keys clearly, such as total and by_file."
     "Only add parameters the question needs; a simple count needs none."
+    "For questions about what the project is, how it works or what its "
+    "docs and comments say, use search_repo_docs; do NOT forge a tool for that."
 )
 
 
@@ -66,6 +69,9 @@ Examples of known-good tool files:
 {examples}
 {feedback}"""
 
+MIN_DOC_SCORE = 0.3
+_docs_ready = False
+
 
 @tool(args_schema=ToolSpec)
 def request_new_tool(**kwargs) -> str:
@@ -74,8 +80,34 @@ def request_new_tool(**kwargs) -> str:
     return "forge requested"  # never actually executed
 
 
+def _ensure_docs_indexed() -> bool:
+    global _docs_ready
+    if _docs_ready:
+        return True
+    repo = os.getenv("REPO_PATH")
+    if not repo:
+        return False
+    rag.index_repo_docs(load_snapshot(repo))
+    _docs_ready = True
+    return True
+
+
+@tool
+def search_repo_docs(query: str, k: int = 4) -> str:
+    """Search the repo's README, docs and code comments by meaning.
+    Use for questions about what the project does or how it works."""
+    if not _ensure_docs_indexed():
+        return "Docs search is unavailable: no repo is configured."
+    hits = [
+        h for h in rag.search(rag.REPO_DOCS, query, k) if h["score"] >= MIN_DOC_SCORE
+    ]
+    if not hits:
+        return "No relevant documentation found."
+    return json.dumps([{"source": h["source"], "snippet": h["snippet"]} for h in hits])
+
+
 async def agent_node(state: ForgeState) -> dict:
-    llm = agent_with_tools(TOOLS + [request_new_tool])
+    llm = agent_with_tools(TOOLS + [request_new_tool, search_repo_docs])
     msgs = [SystemMessage(SYSTEM_PROMPT)] + state["messages"]
     err = None
     reply = None
@@ -95,7 +127,7 @@ async def agent_node(state: ForgeState) -> dict:
 
 async def tool_node(state: ForgeState) -> dict:
     """Run every tool call the LLM asked for, reading the LIVE TOOLS list."""
-    by_name = {t.name: t for t in TOOLS}
+    by_name = {t.name: t for t in TOOLS + [search_repo_docs]}
     results = []
     for call in state["messages"][-1].tool_calls:
         t = by_name.get(call["name"])
