@@ -16,7 +16,7 @@ from schemas import ToolSpec, ForgeState
 from pydantic import ValidationError
 from langgraph.types import interrupt
 from pathlib import Path
-from llm import builder_llm
+from llm import builder_llm, agent_llm
 from schemas import ForgeBundle, TestCase
 import sandbox
 from repo_loader import load_snapshot
@@ -25,6 +25,14 @@ from mcp_client import reload as reload_mcp
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
 DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.85"))
+
+JUDGE_PROMPT = (
+    "Existing tool:\n{old}\n\nNew tool request:\n{new}\n\n"
+    "Would the existing tool return the SAME answer to the question the new "
+    "tool is meant to answer? Different counted unit (files vs comments), "
+    "different filter, or different result shape means NO. "
+    "Reply with exactly one word: YES or NO."
+)
 
 
 SYSTEM_PROMPT = (
@@ -41,6 +49,10 @@ SYSTEM_PROMPT = (
     "Only add parameters the question needs; a simple count needs none."
     "For questions about what the project is, how it works or what its "
     "docs and comments say, use search_repo_docs; do NOT forge a tool for that."
+    " If list_files or count_lines_by_language already returns the data "
+    "(file counts, line counts per file or per language), use them and do "
+    "the simple counting or comparison yourself. Forge a tool only for "
+    "analysis of file CONTENT or data the seed tools do not return."
 )
 
 
@@ -71,8 +83,23 @@ Examples of known-good tool files:
 {examples}
 {feedback}"""
 
+
 MIN_DOC_SCORE = 0.3
 _docs_ready = False
+
+
+async def _same_job(old_name, old_desc, spec) -> bool:
+    prompt = JUDGE_PROMPT.format(
+        old=f"{old_name}: {old_desc}",
+        new=f"{spec.name}: {spec.description}. Result keys: "
+        f"{', '.join(spec.result_keys)}",
+    )
+    try:
+        await apace()
+        reply = await agent_llm.ainvoke(prompt)
+        return str(reply.content).strip().upper().startswith("YES")
+    except Exception:
+        return False  # fail open: never block a forge because the judge failed
 
 
 @tool(args_schema=ToolSpec)
@@ -191,7 +218,9 @@ async def build_spec(state: ForgeState) -> dict:
                 rag.spec_text(spec.name, spec.description, spec.result_keys), cands
             )
             if name and score >= DUP_THRESHOLD:
-                dup = name
+                old = next(t for t in registry.list_tools() if t["name"] == name)
+                if await _same_job(name, old["description"], spec):
+                    dup = name
 
     if dup:
         registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")
