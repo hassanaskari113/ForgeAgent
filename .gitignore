@@ -11,3 +11,4 @@ tools/*.py
 !tools/seed_*.py
 !tools/__init__.pyrag_store/
 rag_store/
+eval/last_run.json
