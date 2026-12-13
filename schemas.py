@@ -1,6 +1,6 @@
 from typing import Literal
 from pydantic import BaseModel, Field
-from typing import Annotated, TypedDict
+from typing import Annotated, TypedDict, ClassVar
 from langgraph.graph.message import add_messages
 
 
@@ -20,6 +20,7 @@ class ToolSpec(BaseModel):
 
 
 class TestCase(BaseModel):
+    __test__: ClassVar[bool] = False  # tell pytest this is not a test class
     name: str
     fixture: str  # e.g. "tiny_repo_v1"
     params: dict = {}
