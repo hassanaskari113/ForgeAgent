@@ -341,6 +341,26 @@ async def retrieve_context(state: ForgeState) -> dict:
             fixture.append(
                 f"--- {f['path']} --- (content is None, skipped by the loader)"
             )
+    snap2 = _snapshot("tiny_repo_v2")
+    fixture.append(
+        "\n=== FIXTURE tiny_repo_v2 (git repo, use for commit/author/history questions) ==="
+    )
+    fixture.append(
+        "All paths in snapshot['files']: "
+        + ", ".join(f["path"] for f in snap2["files"])
+    )
+    for f in snap2["files"]:
+        if f.get("content") is not None:
+            fixture.append(f"--- {f['path']} ---\n{f['content']}")
+    fixture.append(
+        "snapshot['git']['commits'] (newest first), each with hash, author, date, "
+        "message and files [{path, added, deleted}]:"
+    )
+    for c in snap2["git"]["commits"]:
+        files = ", ".join(
+            f"{x['path']} (+{x['added']}/-{x['deleted']})" for x in c["files"]
+        )
+        fixture.append(f"{c['author']} | {c['date']} | {c['message']} | {files}")
     return {"examples": "\n\n".join(examples) + "\n".join(fixture)}
 
 
