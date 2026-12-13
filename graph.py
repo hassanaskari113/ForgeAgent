@@ -4,6 +4,7 @@ import json
 import rag
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import StateGraph, END
 
 from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
@@ -509,6 +510,14 @@ def route_fail(state: ForgeState) -> str:
     return "agent" if state.get("status") == "declined" else "end"
 
 
+serde = JsonPlusSerializer(
+    allowed_msgpack_modules=[
+        ("schemas", "ToolSpec"),
+        ("schemas", "ForgeBundle"),
+    ]
+)
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -563,4 +572,4 @@ def build_graph():
         "fail", route_fail, {"agent": "agent", "end": END}
     )  # agent answers with existing tools
 
-    return g.compile(checkpointer=MemorySaver())
+    return g.compile(checkpointer=MemorySaver(serde=serde))
