@@ -74,7 +74,8 @@ Contract:
 - Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
 - If a test expects a per-file dict, it must list EVERY path in the snapshot, including files whose content is None (value 0).
 - Tests run on the FIXTURE files shown below. Use their exact paths in expected, and work out expected values by reading those files line by line. Never invent file names.
-Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
+Also write tests. Each test: name, fixture, params, expected (dict), match "subset".
+Fixture must be "tiny_repo_v1" (files only, NO git history) or "tiny_repo_v2" (a git repo with 3 commits, no TODO comments: use it for ANY question about commits, authors or file history).
 Expected values must be ones you can verify by hand from the fixture.
 
 Tool to build:
