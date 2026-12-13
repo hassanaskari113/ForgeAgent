@@ -61,7 +61,9 @@ def load_snapshot(repo_path: str) -> dict:
                 try:
                     with open(full, "r", encoding="utf-8") as f:
                         content = f.read(MAX_CONTENT)
-                    lines = content.count("\n") + 1
+                    lines = content.count("\n") + (
+                        0 if (not content or content.endswith("\n")) else 1
+                    )
                 except (UnicodeDecodeError, OSError):
                     content, lines = None, 0  # binary or unreadable
 

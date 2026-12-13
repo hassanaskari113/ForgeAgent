@@ -30,7 +30,7 @@ def test_count_lines_by_language():
     s = snap()
     result = seed_count_lines_by_language.analyze(s)["languages"]
     assert sum(result.values()) == sum(f["lines"] for f in s["files"])
-    assert result["Python"] == 17
+    assert result["Python"] == 15
 
 
 def test_get_file_contents_found():
