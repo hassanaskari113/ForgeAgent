@@ -110,11 +110,14 @@ def request_new_tool(**kwargs) -> str:
     return "forge requested"  # never actually executed
 
 
+ROOT = Path(__file__).resolve().parent
+
+
 def _ensure_docs_indexed() -> bool:
     global _docs_ready
     if _docs_ready:
         return True
-    repo = os.getenv("REPO_PATH")
+    repo = os.getenv("REPO_PATH") or str(ROOT / "fixtures" / "tiny_repo_v1")
     if not repo:
         return False
     rag.index_repo_docs(load_snapshot(repo))

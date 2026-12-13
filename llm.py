@@ -2,16 +2,18 @@ import os
 import time
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from langchain.chat_models import init_chat_model
 import asyncio
 
 load_dotenv()
 
 
 def _client(prefix: str, temperature: float, timeout: int) -> ChatOpenAI:
-    return ChatOpenAI(
+    return init_chat_model(
         base_url=os.environ[f"{prefix}_BASE_URL"],
         api_key=os.environ[f"{prefix}_API_KEY"],
         model=os.environ[f"{prefix}_MODEL"],
+        model_provider="openai",
         temperature=temperature,
         timeout=timeout,
         max_retries=1,  # low on purpose: the backup handles failures
