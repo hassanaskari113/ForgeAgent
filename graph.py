@@ -290,9 +290,14 @@ def route_approve_spec(state: ForgeState) -> str:
 
 
 async def fail_gracefully(state: ForgeState) -> dict:
-    print(
-        "FORGE FAILED:", state.get("status"), "|", state.get("last_error"), flush=True
-    )
+    if os.getenv("FORGE_DEBUG") == "1":
+        print(
+            "FORGE FAILED:",
+            state.get("status"),
+            "|",
+            state.get("last_error"),
+            flush=True,
+        )
     spec = state.get("spec")
     name = spec.name if spec else None
     if state.get("status") == "declined":
