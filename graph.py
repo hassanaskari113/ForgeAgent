@@ -367,6 +367,12 @@ async def write_code(state: ForgeState) -> dict:
 
 
 def _snapshot(fixture: str) -> dict:
+    if (
+        fixture == "tiny_repo_v2"
+    ):  # generated git repo (see fixtures/make_git_fixture.py)
+        from fixtures.make_git_fixture import make_tiny_repo_v2
+
+        return load_snapshot(make_tiny_repo_v2())
     return load_snapshot(str(FIXTURES / fixture))
 
 
