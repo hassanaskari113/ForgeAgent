@@ -85,7 +85,7 @@ Examples of known-good tool files:
 {feedback}"""
 
 
-MIN_DOC_SCORE = 0.3
+MIN_DOC_SCORE = 0.12
 _docs_ready = False
 
 
