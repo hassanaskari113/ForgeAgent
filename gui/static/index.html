@@ -17,8 +17,8 @@
         --line: #252b38;
 
         --text: #edf0f7;
-        --muted: #858da0;
-        --subtle: #555e71;
+        --muted: #929bad;
+        --subtle: #626c80;
 
         --accent: #8995ff;
         --accent-hover: #a1aaff;
@@ -30,6 +30,7 @@
 
         --ok: #48d9a0;
         --ok-soft: rgba(72, 217, 160, 0.1);
+
         --bad: #ff747e;
         --bad-soft: rgba(255, 116, 126, 0.09);
 
@@ -43,17 +44,20 @@
         box-sizing: border-box;
       }
 
-      html {
+      html,
+      body {
+        width: 100%;
         height: 100%;
-        background: var(--bg);
+        margin: 0;
       }
 
       body {
-        margin: 0;
         min-height: 100vh;
-        height: 100dvh;
+        min-height: 100dvh;
+
         display: flex;
         flex-direction: column;
+
         overflow: hidden;
 
         background:
@@ -75,14 +79,23 @@
           "Segoe UI",
           sans-serif;
 
-        font-size: 14px;
-        line-height: 1.6;
+        font-size: 16px;
+        line-height: 1.65;
+
         -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
       }
 
-      /* HEADER */
+      /* =========================
+       HEADER
+    ========================= */
 
       header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+
         height: 76px;
         flex-shrink: 0;
 
@@ -92,19 +105,18 @@
 
         padding: 0 30px;
 
-        background: rgba(13, 16, 23, 0.82);
+        background: rgba(13, 16, 23, 0.94);
         border-bottom: 1px solid var(--line);
 
         backdrop-filter: blur(20px);
         -webkit-backdrop-filter: blur(20px);
 
-        position: relative;
-        z-index: 2;
+        z-index: 10;
       }
 
       .brand-icon {
-        width: 38px;
-        height: 38px;
+        width: 40px;
+        height: 40px;
         flex-shrink: 0;
 
         display: grid;
@@ -120,7 +132,7 @@
           0 0 22px rgba(137, 149, 255, 0.22),
           inset 0 1px 0 rgba(255, 255, 255, 0.3);
 
-        font-size: 20px;
+        font-size: 21px;
         font-weight: 900;
       }
 
@@ -132,16 +144,17 @@
 
       header h1 {
         margin: 0;
-        font-size: 16px;
+
+        font-size: 17px;
         line-height: 1.4;
-        font-weight: 750;
+        font-weight: 800;
         letter-spacing: -0.4px;
       }
 
-      header span {
+      .brand-info > span {
         color: var(--muted);
-        font-size: 11px;
-        letter-spacing: 0.2px;
+        font-size: 12px;
+        letter-spacing: 0.15px;
       }
 
       .header-status {
@@ -149,65 +162,96 @@
 
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 9px;
 
-        padding: 7px 12px;
+        padding: 8px 14px;
 
         border: 1px solid var(--line);
         border-radius: 30px;
 
         background: rgba(255, 255, 255, 0.025);
 
-        color: #aab2c3;
-        font-size: 11px;
-        font-weight: 600;
+        color: #b3bdce;
+        font-size: 12px;
+        font-weight: 650;
         letter-spacing: 0.2px;
       }
 
       .status-dot {
-        width: 7px;
-        height: 7px;
+        width: 8px;
+        height: 8px;
+
+        flex-shrink: 0;
+
         border-radius: 50%;
         background: var(--ok);
+
         box-shadow: 0 0 10px rgba(72, 217, 160, 0.6);
       }
 
-      /* CHAT AREA */
+      /* =========================
+       CHAT AREA
+
+       Full viewport height.
+       Header and composer float above it.
+    ========================= */
 
       #chat {
-        flex: 1;
+        position: fixed;
+        inset: 0;
+
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+
         min-height: 0;
 
+        overflow-x: hidden;
         overflow-y: auto;
-        overscroll-behavior: contain;
 
-        padding: 38px max(28px, calc((100% - 844px) / 2)) 30px;
+        overscroll-behavior: contain;
+        scroll-behavior: smooth;
+
+        padding: 108px max(28px, calc((100% - 844px) / 2)) 125px;
 
         display: flex;
         flex-direction: column;
         gap: 18px;
 
-        width: 100%;
-        max-width: none;
         margin: 0;
 
         scrollbar-width: thin;
-        scrollbar-color: #333b4c transparent;
+        scrollbar-color: #394155 transparent;
+
+        z-index: 1;
       }
 
       #chat::-webkit-scrollbar {
-        width: 6px;
+        width: 8px;
+      }
+
+      #chat::-webkit-scrollbar-track {
+        background: transparent;
       }
 
       #chat::-webkit-scrollbar-thumb {
-        background: #333b4c;
+        background: #394155;
         border-radius: 10px;
+
+        border: 2px solid var(--bg);
       }
+
+      #chat::-webkit-scrollbar-thumb:hover {
+        background: #56617a;
+      }
+
+      /* EMPTY STATE */
 
       #chat:empty::before {
         content: "✳";
-        width: 66px;
-        height: 66px;
+
+        width: 68px;
+        height: 68px;
 
         display: grid;
         place-items: center;
@@ -220,7 +264,7 @@
         background: var(--accent-soft);
 
         color: var(--accent);
-        font-size: 31px;
+        font-size: 32px;
 
         box-shadow: 0 0 45px rgba(137, 149, 255, 0.08);
       }
@@ -232,24 +276,26 @@
         text-align: center;
 
         color: var(--muted);
-        font-size: 14px;
+        font-size: 15px;
         line-height: 2;
 
         margin: 0 auto auto;
-        padding-top: 17px;
+        padding-top: 18px;
       }
 
-      /* MESSAGES */
+      /* =========================
+       MESSAGE BUBBLES
+    ========================= */
 
       .msg {
         max-width: 82%;
         width: fit-content;
 
-        padding: 12px 16px;
+        padding: 13px 17px;
 
         border-radius: 16px;
 
-        font-size: 14px;
+        font-size: 16px;
         line-height: 1.75;
 
         white-space: pre-wrap;
@@ -270,6 +316,8 @@
         }
       }
 
+      /* USER MESSAGE */
+
       .user {
         align-self: flex-end;
 
@@ -280,6 +328,8 @@
 
         color: #e5eaff;
       }
+
+      /* AGENT MESSAGE */
 
       .bot {
         align-self: flex-start;
@@ -294,10 +344,45 @@
         box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
       }
 
+      /* MESSAGE LABELS */
+
+      .user::before {
+        content: "You:";
+
+        display: block;
+
+        color: #aab6ff;
+
+        font-size: 14px;
+        font-weight: 800;
+        line-height: 1.5;
+
+        letter-spacing: 0.15px;
+
+        margin-bottom: 5px;
+      }
+
+      .bot:not(.card):not(.thinking)::before {
+        content: "Agents:";
+
+        display: block;
+
+        color: var(--ok);
+
+        font-size: 14px;
+        font-weight: 800;
+        line-height: 1.5;
+
+        letter-spacing: 0.15px;
+
+        margin-bottom: 5px;
+      }
+
       .thinking {
         color: var(--muted);
+
         font-style: italic;
-        font-size: 13px;
+        font-size: 14px;
 
         background: transparent;
         border: 1px dashed var(--line);
@@ -305,16 +390,17 @@
         box-shadow: none;
       }
 
-      /* APPROVAL CARDS */
+      /* =========================
+       APPROVAL CARDS
+    ========================= */
 
       .card {
         width: 100%;
         max-width: 100%;
 
-        padding: 20px;
+        padding: 21px;
 
         border: 1px solid var(--accent-border);
-
         border-radius: var(--radius-lg);
 
         background:
@@ -328,43 +414,62 @@
         border-bottom-left-radius: 5px;
       }
 
+      .card::before {
+        content: "Agents:";
+
+        display: block;
+
+        color: var(--ok);
+
+        font-size: 14px;
+        font-weight: 800;
+        line-height: 1.5;
+
+        letter-spacing: 0.15px;
+
+        margin-bottom: 12px;
+      }
+
       .card-title {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 11px;
 
-        margin-bottom: 15px;
+        margin-bottom: 16px;
 
         color: #b0b9ff;
-        font-size: 14px;
-        font-weight: 700;
+
+        font-size: 16px;
+        font-weight: 750;
         letter-spacing: 0.1px;
       }
 
       .card-title::before {
         content: "✦";
 
-        width: 29px;
-        height: 29px;
+        width: 32px;
+        height: 32px;
 
         display: grid;
         place-items: center;
 
         flex-shrink: 0;
 
-        border-radius: 9px;
+        border-radius: 10px;
         background: var(--accent-soft);
 
         color: var(--accent);
-        font-size: 14px;
+        font-size: 15px;
       }
+
+      /* GENERATED CODE PREVIEW */
 
       .card pre {
         width: 100%;
-        max-height: 390px;
+        max-height: 420px;
 
-        margin: 0 0 18px;
-        padding: 17px;
+        margin: 0 0 19px;
+        padding: 18px;
 
         overflow: auto;
         overflow-wrap: anywhere;
@@ -374,12 +479,12 @@
 
         background: #0b0e15;
 
-        color: #c4cce0;
+        color: #d0d6e5;
 
         font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 
-        font-size: 12px;
-        line-height: 1.8;
+        font-size: 13px;
+        line-height: 1.85;
 
         white-space: pre-wrap;
 
@@ -388,8 +493,8 @@
       }
 
       .card pre::-webkit-scrollbar {
-        width: 5px;
-        height: 5px;
+        width: 6px;
+        height: 6px;
       }
 
       .card pre::-webkit-scrollbar-thumb {
@@ -397,19 +502,21 @@
         border-radius: 10px;
       }
 
-      /* ACTION BUTTONS */
+      /* =========================
+       ACTION BUTTONS
+    ========================= */
 
       .actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 10px;
+        gap: 11px;
       }
 
       button {
-        min-height: 42px;
+        min-height: 43px;
 
-        padding: 0 20px;
+        padding: 0 21px;
 
         border: 1px solid transparent;
         border-radius: 11px;
@@ -421,7 +528,7 @@
         color: #101322;
 
         font-family: inherit;
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 750;
 
         transition:
@@ -452,19 +559,21 @@
       button:disabled {
         opacity: 0.4;
         cursor: not-allowed;
+
         transform: none;
         box-shadow: none;
       }
 
       .actions button {
-        min-height: 39px;
-        padding: 0 19px;
+        min-height: 41px;
+        padding: 0 20px;
       }
 
       .actions .ghost {
         background: var(--bad-soft);
 
         color: var(--bad);
+
         border: 1px solid rgba(255, 116, 126, 0.25);
       }
 
@@ -473,70 +582,23 @@
         box-shadow: none;
       }
 
-      .verdict {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
+      /* =========================
+       NOTE FEATURE
+    ========================= */
 
-        padding: 7px 12px;
-
-        border-radius: 9px;
-
-        font-size: 12px;
-        font-weight: 700;
-
-        background: var(--ok-soft);
-        color: var(--ok);
-      }
-
-      /* MESSAGE COMPOSER */
-
-      form {
-        flex-shrink: 0;
-
-        display: flex;
-        align-items: center;
-        gap: 11px;
-
-        max-width: 900px;
-        width: 100%;
-
-        margin: 0 auto;
-
-        padding: 16px 28px 26px;
-      }
-
-      form::before {
-        content: "";
-
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-
-        height: 105px;
-
-        background: linear-gradient(
-          to bottom,
-          transparent,
-          rgba(11, 13, 18, 0.95) 50%
-        );
-
-        pointer-events: none;
-        z-index: -1;
-      }
-
-      input {
+      .actions .note {
         flex: 1;
-        min-width: 0;
-        height: 52px;
+        min-width: 180px;
 
-        padding: 0 18px;
+        height: 41px;
+        min-height: 41px;
 
-        border: 1px solid #2a3040;
-        border-radius: 14px;
+        padding: 0 13px;
 
-        background: #141822;
+        border: 1px solid #30394c;
+        border-radius: 10px;
+
+        background: #10141d;
 
         color: var(--text);
 
@@ -547,12 +609,109 @@
 
         transition:
           border-color 0.2s ease,
+          box-shadow 0.2s ease;
+      }
+
+      .actions .note::placeholder {
+        color: #727d91;
+      }
+
+      .actions .note:focus {
+        border-color: var(--accent);
+
+        box-shadow: 0 0 0 3px rgba(137, 149, 255, 0.09);
+      }
+
+      .actions .note-btn {
+        background: transparent;
+
+        color: var(--accent);
+
+        border: 1px solid var(--accent-border);
+      }
+
+      .actions .note-btn:hover:not(:disabled) {
+        background: var(--accent-soft);
+        box-shadow: none;
+      }
+
+      /* APPROVAL VERDICT */
+
+      .verdict {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+
+        padding: 8px 14px;
+
+        border-radius: 9px;
+
+        font-size: 14px;
+        font-weight: 750;
+
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+
+      /* =========================
+       MESSAGE COMPOSER
+    ========================= */
+
+      form {
+        position: fixed;
+        bottom: 0;
+        left: 50%;
+
+        transform: translateX(-50%);
+
+        display: flex;
+        align-items: center;
+        gap: 11px;
+
+        width: 100%;
+        max-width: 900px;
+
+        margin: 0;
+
+        padding: 16px 28px 25px;
+
+        background: linear-gradient(
+          to bottom,
+          transparent,
+          rgba(11, 13, 18, 0.96) 24%
+        );
+
+        z-index: 10;
+      }
+
+      input {
+        flex: 1;
+        min-width: 0;
+
+        height: 54px;
+
+        padding: 0 18px;
+
+        border: 1px solid #30384a;
+        border-radius: 14px;
+
+        background: #141822;
+
+        color: var(--text);
+
+        font-family: inherit;
+        font-size: 15px;
+
+        outline: none;
+
+        transition:
+          border-color 0.2s ease,
           box-shadow 0.2s ease,
           background 0.2s ease;
       }
 
       input::placeholder {
-        color: #646d80;
+        color: #737e92;
       }
 
       input:focus {
@@ -569,89 +728,103 @@
       }
 
       form > button {
-        height: 52px;
-        min-width: 94px;
+        height: 54px;
+        min-width: 100px;
 
         border-radius: 14px;
       }
 
-      /* RESPONSIVE */
+      /* =========================
+       RESPONSIVE DESIGN
+    ========================= */
 
       @media (max-width: 600px) {
         header {
           height: 66px;
-          padding: 0 17px;
+          padding: 0 16px;
         }
 
         .brand-icon {
-          width: 35px;
-          height: 35px;
+          width: 36px;
+          height: 36px;
         }
 
         header h1 {
-          font-size: 15px;
+          font-size: 16px;
         }
 
-        header span {
+        .brand-info > span {
           font-size: 10px;
         }
 
         .header-status {
           padding: 6px 9px;
-          font-size: 10px;
+          font-size: 11px;
         }
 
         #chat {
-          padding: 24px 15px;
-          gap: 14px;
+          padding: 88px 15px 112px;
+
+          gap: 15px;
         }
 
         .msg {
           max-width: 92%;
-          padding: 11px 13px;
+          padding: 12px 14px;
+          font-size: 15px;
+        }
+
+        .user::before,
+        .bot:not(.card):not(.thinking)::before,
+        .card::before {
           font-size: 13px;
         }
 
         .card {
           max-width: 100%;
-          padding: 15px;
-        }
-
-        .card pre {
-          max-height: 310px;
-          padding: 12px;
-          font-size: 11px;
+          padding: 16px;
         }
 
         .card-title {
-          font-size: 13px;
+          font-size: 15px;
         }
 
-        form {
-          padding: 12px 14px 18px;
-          gap: 8px;
-        }
-
-        input {
-          height: 48px;
-          padding: 0 13px;
-          font-size: 13px;
-        }
-
-        form > button {
-          height: 48px;
-          min-width: 72px;
-          padding: 0 15px;
+        .card pre {
+          max-height: 330px;
+          padding: 13px;
           font-size: 12px;
         }
 
         .actions {
-          gap: 8px;
+          gap: 9px;
         }
 
         .actions button {
-          flex: 1;
-          padding: 0 12px;
+          padding: 0 13px;
+          font-size: 13px;
+        }
+
+        .actions .note {
+          min-width: 100%;
+          flex-basis: 100%;
+        }
+
+        form {
+          padding: 12px 14px 17px;
+          gap: 8px;
+        }
+
+        input {
+          height: 49px;
+          padding: 0 13px;
+          font-size: 14px;
+        }
+
+        form > button {
+          height: 49px;
+          min-width: 76px;
+          padding: 0 13px;
+          font-size: 13px;
         }
       }
 
@@ -668,7 +841,14 @@
         .actions button {
           width: 100%;
         }
+
+        .actions .note {
+          width: 100%;
+          min-width: 0;
+        }
       }
+
+      /* ACCESSIBILITY */
 
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -679,33 +859,6 @@
           scroll-behavior: auto !important;
           transition-duration: 0.01ms !important;
         }
-      }
-      /* Message labels */
-      .user::before {
-        content: "You:";
-        display: block;
-        color: #aab6ff;
-        font-weight: 750;
-        font-size: 11px;
-        margin-bottom: 4px;
-      }
-
-      .bot:not(.card)::before {
-        content: "Agent:";
-        display: block;
-        color: var(--ok);
-        font-weight: 750;
-        font-size: 11px;
-        margin-bottom: 4px;
-      }
-
-      .card::before {
-        content: "Agents:";
-        display: block;
-        color: var(--ok);
-        font-weight: 750;
-        font-size: 11px;
-        margin-bottom: 10px;
       }
     </style>
   </head>
@@ -743,14 +896,17 @@
       const form = document.getElementById("form");
       const input = document.getElementById("q");
       const send = document.getElementById("send");
+
       let threadId = null; // one conversation = one thread
 
       function add(text, cls) {
         const d = document.createElement("div");
         d.className = "msg " + cls;
         d.textContent = text; // textContent: never runs HTML from the model
+
         chat.appendChild(d);
         chat.scrollTop = chat.scrollHeight;
+
         return d;
       }
 
@@ -760,7 +916,11 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        if (!r.ok) throw new Error("Server error " + r.status);
+
+        if (!r.ok) {
+          throw new Error("Server error " + r.status);
+        }
+
         return r.json();
       }
 
@@ -770,11 +930,15 @@
         locked = v;
         send.disabled = v;
         input.disabled = v;
-        if (!v) input.focus();
+
+        if (!v) {
+          input.focus();
+        }
       }
 
       function show(result) {
         threadId = result.thread_id;
+
         if (result.type === "answer") {
           setLocked(false);
           add(result.text, "bot");
@@ -790,6 +954,7 @@
 
         const title = document.createElement("div");
         title.className = "card-title";
+
         title.textContent =
           result.kind === "approve_spec"
             ? "Approve building this new tool?"
@@ -800,23 +965,64 @@
 
         const actions = document.createElement("div");
         actions.className = "actions";
+
         const yes = document.createElement("button");
+        yes.type = "button";
         yes.textContent = "Approve";
+
         const no = document.createElement("button");
+        no.type = "button";
         no.textContent = "Decline";
         no.className = "ghost";
+
         actions.append(yes, no);
 
-        async function answer(a) {
-          actions.innerHTML = "";
+        let note = null;
+
+        if (result.kind === "approve_code") {
+          // Note box only on approval 2
+
+          note = document.createElement("input");
+          note.type = "text";
+          note.className = "note";
+          note.placeholder = "Or type a change request...";
+
+          const noteBtn = document.createElement("button");
+          noteBtn.type = "button";
+          noteBtn.textContent = "Send note";
+          noteBtn.className = "note-btn";
+
+          noteBtn.disabled = true; // empty text would count as "decline"
+
+          note.oninput = () => {
+            noteBtn.disabled = !note.value.trim();
+          };
+
+          noteBtn.onclick = () => {
+            answer(note.value.trim(), "Note sent");
+          };
+
+          actions.append(note, noteBtn);
+        }
+
+        async function answer(a, label) {
+          // Clear previous action buttons without using innerHTML
+          actions.replaceChildren();
+
           const verdict = document.createElement("span");
           verdict.className = "verdict";
-          verdict.textContent = a === "y" ? "Approved" : "Declined";
+          verdict.textContent = label;
+
           actions.appendChild(verdict);
+
           const wait = add("working...", "bot thinking");
+
           try {
             show(
-              await post("/resume", { thread_id: result.thread_id, answer: a }),
+              await post("/resume", {
+                thread_id: result.thread_id,
+                answer: a,
+              }),
             );
           } catch (err) {
             add("Error: " + err.message, "bot");
@@ -825,29 +1031,46 @@
             wait.remove();
           }
         }
-        yes.onclick = () => answer("y");
-        no.onclick = () => answer("n");
+
+        yes.onclick = () => answer("y", "Approved");
+        no.onclick = () => answer("n", "Declined");
 
         box.append(title, pre, actions);
+
         chat.appendChild(box);
         chat.scrollTop = chat.scrollHeight;
       }
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+
         const q = input.value.trim();
+
         if (!q) return;
+
         input.value = "";
+
         add(q, "user");
+
         const wait = add("thinking...", "bot thinking");
+
         send.disabled = true;
+
         try {
-          show(await post("/ask", { question: q, thread_id: threadId }));
+          show(
+            await post("/ask", {
+              question: q,
+              thread_id: threadId,
+            }),
+          );
         } catch (err) {
           add("Error: " + err.message, "bot");
         } finally {
           wait.remove();
-          if (!locked) setLocked(false);
+
+          if (!locked) {
+            setLocked(false);
+          }
         }
       });
     </script>
