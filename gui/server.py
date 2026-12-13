@@ -2,6 +2,8 @@
 import sys
 import uuid
 from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # so "import graph" works when run from anywhere
@@ -69,3 +71,12 @@ async def ask(body: AskIn):
 @api.post("/resume")
 async def resume(body: ResumeIn):
     return await _run(Command(resume=body.answer), body.thread_id)
+
+
+STATIC = Path(__file__).parent / "static"
+api.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@api.get("/")
+async def index():
+    return FileResponse(STATIC / "index.html")
