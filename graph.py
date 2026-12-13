@@ -25,7 +25,7 @@ from mcp_client import reload as reload_mcp
 
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
-DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.85"))
+DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.80"))
 
 JUDGE_PROMPT = (
     "Existing tool:\n{old}\n\nNew tool request:\n{new}\n\n"
