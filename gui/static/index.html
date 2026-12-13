@@ -122,6 +122,45 @@
         opacity: 0.5;
         cursor: not-allowed;
       }
+      .card {
+        width: 100%;
+        max-width: 85%;
+        border-color: var(--accent);
+      }
+      .card-title {
+        font-weight: 600;
+        margin-bottom: 8px;
+        color: var(--accent);
+      }
+      .card pre {
+        margin: 0 0 12px;
+        padding: 12px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        font:
+          13px/1.5 ui-monospace,
+          Consolas,
+          monospace;
+        white-space: pre-wrap;
+        overflow-x: auto;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .actions button {
+        padding: 8px 18px;
+      }
+      .actions .ghost {
+        background: transparent;
+        color: var(--bad);
+        border: 1px solid var(--bad);
+      }
+      .verdict {
+        font-weight: 600;
+      }
     </style>
   </head>
   <body>
@@ -169,14 +208,73 @@
         return r.json();
       }
 
+      let locked = false; // true while a card waits for an answer
+
+      function setLocked(v) {
+        locked = v;
+        send.disabled = v;
+        input.disabled = v;
+        if (!v) input.focus();
+      }
+
       function show(result) {
         threadId = result.thread_id;
-        if (result.type === "answer") add(result.text, "bot");
-        else
-          add(
-            "(approval needed, cards come in the next step)\n\n" + result.card,
-            "bot",
-          );
+        if (result.type === "answer") {
+          setLocked(false);
+          add(result.text, "bot");
+        } else {
+          setLocked(true);
+          showCard(result);
+        }
+      }
+
+      function showCard(result) {
+        const box = document.createElement("div");
+        box.className = "msg bot card";
+
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent =
+          result.kind === "approve_spec"
+            ? "Approve building this new tool?"
+            : "Approve saving this generated code?";
+
+        const pre = document.createElement("pre");
+        pre.textContent = result.card;
+
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const yes = document.createElement("button");
+        yes.textContent = "Approve";
+        const no = document.createElement("button");
+        no.textContent = "Decline";
+        no.className = "ghost";
+        actions.append(yes, no);
+
+        async function answer(a) {
+          actions.innerHTML = "";
+          const verdict = document.createElement("span");
+          verdict.className = "verdict";
+          verdict.textContent = a === "y" ? "Approved" : "Declined";
+          actions.appendChild(verdict);
+          const wait = add("working...", "bot thinking");
+          try {
+            show(
+              await post("/resume", { thread_id: result.thread_id, answer: a }),
+            );
+          } catch (err) {
+            add("Error: " + err.message, "bot");
+            setLocked(false);
+          } finally {
+            wait.remove();
+          }
+        }
+        yes.onclick = () => answer("y");
+        no.onclick = () => answer("n");
+
+        box.append(title, pre, actions);
+        chat.appendChild(box);
+        chat.scrollTop = chat.scrollHeight;
       }
 
       form.addEventListener("submit", async (e) => {
@@ -193,8 +291,7 @@
           add("Error: " + err.message, "bot");
         } finally {
           wait.remove();
-          send.disabled = false;
-          input.focus();
+          if (!locked) setLocked(false);
         }
       });
     </script>
