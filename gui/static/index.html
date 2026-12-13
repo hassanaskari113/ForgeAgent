@@ -860,6 +860,92 @@
           transition-duration: 0.01ms !important;
         }
       }
+      /* Markdown formatting inside agent messages */
+      .bot p {
+        margin: 0 0 10px;
+        line-height: 1.65;
+      }
+
+      .bot p:last-child {
+        margin-bottom: 0;
+      }
+
+      .bot h1,
+      .bot h2,
+      .bot h3,
+      .bot h4,
+      .bot h5,
+      .bot h6 {
+        margin: 18px 0 10px;
+        line-height: 1.35;
+        color: #f1f5f9;
+      }
+
+      .bot h1 {
+        font-size: 1.45em;
+      }
+      .bot h2 {
+        font-size: 1.3em;
+      }
+      .bot h3 {
+        font-size: 1.15em;
+      }
+
+      .bot ul,
+      .bot ol {
+        margin: 8px 0 12px;
+        padding-left: 24px;
+      }
+
+      .bot li {
+        margin: 5px 0;
+        line-height: 1.6;
+      }
+
+      .bot code {
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: #202b3b;
+        color: #a5d6ff;
+        font-family: Consolas, monospace;
+        font-size: 0.9em;
+      }
+
+      .bot pre {
+        margin: 12px 0;
+        padding: 14px;
+        overflow-x: auto;
+        border: 1px solid #303d50;
+        border-radius: 9px;
+        background: #101722;
+      }
+
+      .bot pre code {
+        padding: 0;
+        background: transparent;
+        color: #dbeafe;
+        font-size: 0.9em;
+      }
+
+      .bot blockquote {
+        margin: 12px 0;
+        padding: 8px 14px;
+        border-left: 3px solid #64748b;
+        color: #b8c4d4;
+        background: #182231;
+      }
+
+      .bot hr {
+        margin: 16px 0;
+        border: 0;
+        border-top: 1px solid #344155;
+      }
+
+      .bot a {
+        color: #7dd3fc;
+        text-decoration: underline;
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
 
@@ -899,10 +985,189 @@
 
       let threadId = null; // one conversation = one thread
 
+      function renderMarkdown(container, markdown) {
+        const lines = String(markdown ?? "")
+          .replace(/\r\n?/g, "\n")
+          .split("\n");
+
+        function inline(parent, text) {
+          const pattern =
+            /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+
+          let last = 0;
+
+          for (const match of text.matchAll(pattern)) {
+            parent.appendChild(
+              document.createTextNode(text.slice(last, match.index)),
+            );
+
+            const token = match[0];
+            let element = null;
+
+            if (token.startsWith("`")) {
+              element = document.createElement("code");
+              element.textContent = token.slice(1, -1);
+            } else if (token.startsWith("**") || token.startsWith("__")) {
+              element = document.createElement("strong");
+              element.textContent = token.slice(2, -2);
+            } else if (token.startsWith("~~")) {
+              element = document.createElement("del");
+              element.textContent = token.slice(2, -2);
+            } else if (token.startsWith("*") || token.startsWith("_")) {
+              element = document.createElement("em");
+              element.textContent = token.slice(1, -1);
+            } else {
+              const linkMatch = token.match(
+                /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/,
+              );
+
+              if (linkMatch) {
+                try {
+                  const url = new URL(linkMatch[2]);
+
+                  if (url.protocol === "http:" || url.protocol === "https:") {
+                    element = document.createElement("a");
+                    element.textContent = linkMatch[1];
+                    element.href = url.href;
+                    element.target = "_blank";
+                    element.rel = "noopener noreferrer";
+                  }
+                } catch {
+                  // Invalid links remain ordinary text.
+                }
+              }
+            }
+
+            parent.appendChild(element || document.createTextNode(token));
+            last = match.index + token.length;
+          }
+
+          parent.appendChild(document.createTextNode(text.slice(last)));
+        }
+
+        let i = 0;
+
+        while (i < lines.length) {
+          const line = lines[i];
+
+          if (!line.trim()) {
+            i++;
+            continue;
+          }
+
+          // Fenced code blocks
+          const fence = line.match(/^\s*(```+|~~~+)/);
+
+          if (fence) {
+            const closing = fence[1][0];
+            const code = [];
+
+            i++;
+
+            while (
+              i < lines.length &&
+              !new RegExp("^\\s*" + closing + "{3,}\\s*$").test(lines[i])
+            ) {
+              code.push(lines[i]);
+              i++;
+            }
+
+            if (i < lines.length) i++;
+
+            const pre = document.createElement("pre");
+            const codeElement = document.createElement("code");
+
+            codeElement.textContent = code.join("\n");
+            pre.appendChild(codeElement);
+            container.appendChild(pre);
+            continue;
+          }
+
+          // Headings
+          const heading = line.match(/^(#{1,6})\s+(.+)$/);
+
+          if (heading) {
+            const el = document.createElement("h" + heading[1].length);
+            inline(el, heading[2]);
+            container.appendChild(el);
+            i++;
+            continue;
+          }
+
+          // Horizontal divider
+          if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) {
+            container.appendChild(document.createElement("hr"));
+            i++;
+            continue;
+          }
+
+          // Blockquotes
+          if (/^\s*>\s?/.test(line)) {
+            const quote = document.createElement("blockquote");
+
+            while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+              const p = document.createElement("p");
+              inline(p, lines[i].replace(/^\s*>\s?/, ""));
+              quote.appendChild(p);
+              i++;
+            }
+
+            container.appendChild(quote);
+            continue;
+          }
+
+          // Ordered and unordered lists
+          const listMatch = line.match(/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/);
+
+          if (listMatch) {
+            const ordered = Boolean(listMatch[2]);
+            const list = document.createElement(ordered ? "ol" : "ul");
+
+            while (i < lines.length) {
+              const item = lines[i].match(/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/);
+
+              if (!item || Boolean(item[2]) !== ordered) break;
+
+              const li = document.createElement("li");
+              inline(li, item[3]);
+              list.appendChild(li);
+              i++;
+            }
+
+            container.appendChild(list);
+            continue;
+          }
+
+          // Normal paragraphs
+          const paragraph = document.createElement("p");
+          inline(paragraph, line);
+
+          i++;
+
+          while (
+            i < lines.length &&
+            lines[i].trim() &&
+            !/^\s*(#{1,6}\s|```|~~~|>|([-+*]|\d+\.)\s|---+$|\*\*\*+$|___+$)/.test(
+              lines[i],
+            )
+          ) {
+            paragraph.appendChild(document.createTextNode(" "));
+            inline(paragraph, lines[i]);
+            i++;
+          }
+
+          container.appendChild(paragraph);
+        }
+      }
+
       function add(text, cls) {
         const d = document.createElement("div");
         d.className = "msg " + cls;
-        d.textContent = text; // textContent: never runs HTML from the model
+        if (cls === "bot" && !d.classList.contains("thinking")) {
+          renderMarkdown(d, text);
+        } else {
+          d.textContent = text;
+        }
 
         chat.appendChild(d);
         chat.scrollTop = chat.scrollHeight;
