@@ -37,9 +37,7 @@ function renderMarkdown(container, markdown) {
         element = document.createElement("em");
         element.textContent = token.slice(1, -1);
       } else {
-        const linkMatch = token.match(
-          /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/,
-        );
+        const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
 
         if (linkMatch) {
           try {
@@ -195,8 +193,10 @@ function add(text, cls) {
   return d;
 }
 
+// Calls the streaming route (/ask/stream or /resume/stream).
+// Returns the final event, so show() works the same as before.
 async function post(url, body) {
-  const r = await fetch(url, {
+  const r = await fetch(url + "/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -206,7 +206,48 @@ async function post(url, body) {
     throw new Error("Server error " + r.status);
   }
 
-  return r.json();
+  const wait = [...chat.querySelectorAll(".thinking")].pop();
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let live = null; // temporary bubble that fills up token by token
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n"); // a blank line ends each event
+      buffer = parts.pop(); // keep the unfinished part for later
+
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        const event = JSON.parse(part.slice(6));
+
+        if (event.type === "token") {
+          if (!live) {
+            live = add("", "bot");
+            wait.hidden = true;
+          }
+          live.appendChild(document.createTextNode(event.text));
+          chat.scrollTop = chat.scrollHeight;
+        } else if (event.type === "step") {
+          live?.remove();
+          live = null;
+          wait.hidden = false;
+          wait.textContent = event.label;
+        } else if (event.type === "error") {
+          throw new Error(event.message);
+        } else {
+          return event; // "answer" or "approval"
+        }
+      }
+    }
+    throw new Error("Stream ended early");
+  } finally {
+    live?.remove(); // show() then adds the formatted answer
+  }
 }
 
 let locked = false; // true while a card waits for an answer
@@ -358,3 +399,208 @@ form.addEventListener("submit", async (e) => {
     }
   }
 });
+
+// ===== Chat history sidebar (uses the functions and threadId above) =====
+(() => {
+  const sidebar = document.getElementById("sidebar");
+  const list = document.getElementById("conv-list");
+  const errorLine = document.getElementById("side-error");
+  const menu = document.getElementById("menu");
+
+  let busy = false; // true while /ask or /resume is running
+  let loadId = 0; // lets us ignore a slow, outdated history load
+
+  // ---- Wrap post() and show() without editing them ----
+  const basePost = post;
+  post = async (url, body) => {
+    busy = true;
+    try {
+      return await basePost(url, body);
+    } finally {
+      busy = false;
+    }
+  };
+
+  const baseShow = show;
+  show = (result) => {
+    baseShow(result);
+    if (result.type === "answer")
+      loadConversations(); // new or moved to top
+    else highlight();
+  };
+
+  // ---- Helpers ----
+  // GET, PATCH and DELETE (post() only does POST)
+  async function api(method, url, body) {
+    const options = { method };
+    if (body) {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify(body);
+    }
+    const r = await fetch(url, options);
+    if (!r.ok) throw new Error("Server error " + r.status);
+    return r.json();
+  }
+
+  const urlFor = (id) => "/conversations/" + encodeURIComponent(id);
+
+  function button(text, label, onClick, className = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.className = className;
+    b.onclick = onClick;
+    return b;
+  }
+
+  function setMenu(open) {
+    sidebar.classList.toggle("open", open);
+    menu.setAttribute("aria-expanded", String(open));
+  }
+
+  function highlight() {
+    for (const row of list.children) {
+      row.classList.toggle("active", row.dataset.id === String(threadId));
+    }
+  }
+
+  // Switching chats mid-request would put the reply in the wrong chat
+  function isBusy() {
+    errorLine.textContent = busy ? "Please wait for the reply first." : "";
+    return busy;
+  }
+
+  // ---- List ----
+  async function loadConversations() {
+    try {
+      const items = await api("GET", "/conversations");
+      // Don't wipe a row the user is renaming or deleting
+      if (list.querySelector("input, .confirm")) return;
+      list.replaceChildren(...items.map(makeRow));
+      highlight();
+      errorLine.textContent = "";
+    } catch (err) {
+      errorLine.textContent = "Could not load chats: " + err.message;
+    }
+  }
+
+  function makeRow(conv) {
+    const row = document.createElement("li");
+    row.className = "conv";
+    row.dataset.id = conv.id;
+    if (conv.id === threadId) row.classList.add("active");
+
+    const name = conv.title || "Untitled";
+    const title = button(name, name, () => openChat(conv.id), "title");
+
+    row.append(
+      title,
+      button("✎", "Rename chat", () => rename(conv, title)),
+      button("🗑", "Delete chat", () => askDelete(conv, row)),
+    );
+    return row;
+  }
+
+  // ---- New / open ----
+  function newChat() {
+    if (isBusy()) return;
+    loadId++;
+    threadId = null;
+    chat.replaceChildren();
+    setLocked(false);
+    highlight();
+    setMenu(false);
+  }
+
+  async function openChat(id) {
+    if (isBusy()) return;
+    setMenu(false);
+    // Already open: reloading would remove a pending approval card
+    if (id === threadId && chat.childElementCount) return;
+
+    const myLoad = ++loadId;
+    threadId = id;
+    chat.replaceChildren();
+    highlight();
+    setLocked(true); // no typing while history loads
+
+    try {
+      const messages = await api("GET", urlFor(id) + "/messages");
+      if (myLoad !== loadId) return; // user clicked something else
+      for (const m of messages) {
+        add(m.content, m.role === "user" ? "user" : "bot"); // add() renders markdown
+      }
+      chat.scrollTop = chat.scrollHeight;
+    } catch (err) {
+      if (myLoad !== loadId) return;
+      add("Error: " + err.message, "bot");
+    }
+    setLocked(false);
+  }
+
+  // ---- Rename ----
+  function rename(conv, title) {
+    const field = document.createElement("input");
+    field.value = conv.title || "";
+    field.setAttribute("aria-label", "Chat title");
+
+    let done = false; // Enter/Escape also trigger blur, so run only once
+
+    async function finish(save) {
+      if (done) return;
+      done = true;
+      const value = field.value.trim();
+      field.replaceWith(title);
+      if (!save || !value || value === conv.title) return;
+
+      try {
+        await api("PATCH", urlFor(conv.id), { title: value });
+        await loadConversations();
+      } catch (err) {
+        errorLine.textContent = "Rename failed: " + err.message;
+      }
+    }
+
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    };
+    field.onblur = () => finish(true);
+
+    title.replaceWith(field);
+    field.focus();
+    field.select();
+  }
+
+  // ---- Delete ----
+  function askDelete(conv, row) {
+    const question = document.createElement("span");
+    question.className = "confirm";
+    question.textContent = "Delete?";
+
+    const restore = () => row.replaceWith(makeRow(conv));
+
+    const yes = button("Yes", "Confirm delete", async () => {
+      if (isBusy()) return;
+      yes.disabled = true;
+      try {
+        await api("DELETE", urlFor(conv.id));
+        row.remove();
+        if (conv.id === threadId) newChat();
+        await loadConversations();
+      } catch (err) {
+        restore();
+        errorLine.textContent = "Delete failed: " + err.message;
+      }
+    });
+
+    row.replaceChildren(question, yes, button("No", "Cancel delete", restore));
+  }
+
+  document.getElementById("new-chat").onclick = newChat;
+  menu.onclick = () => setMenu(!sidebar.classList.contains("open"));
+
+  loadConversations();
+})();

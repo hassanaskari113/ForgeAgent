@@ -3,39 +3,116 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0d12" />
-    <title>ForgeAgent</title>
-
+    <meta name="theme-color" content="#101318" />
+    <meta
+      name="description"
+      content="ForgeAgent — intelligent repository engineering."
+    />
+    <title>ForgeAgent - Repository Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/static/style.css" />
   </head>
 
   <body>
-    <header>
-      <div class="brand-icon">F</div>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button
+          id="menu"
+          class="icon-button menu-button"
+          type="button"
+          aria-label="Toggle chat history"
+          aria-expanded="false"
+        >
+          <span></span><span></span>
+        </button>
 
-      <div class="brand-info">
-        <h1>ForgeAgent</h1>
-        <span>Repository intelligence · Autonomous tools</span>
+        <a class="brand" href="/" aria-label="ForgeAgent home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 44 44" role="img">
+              <path d="M22 3.5 39.5 13.6v16.8L22 40.5 4.5 30.4V13.6L22 3.5Z" />
+              <path
+                d="M27.9 11.8H16.1v20.4h5.2v-7.5h6.2v-4.6h-6.2v-3.7h6.6v-4.6Z"
+              />
+              <path d="m29.5 27.4 3.1 5.3" />
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong>forge<span>agent</span></strong>
+            <small>REPOSITORY INTELLIGENCE</small>
+          </span>
+        </a>
       </div>
 
       <div class="header-status">
         <span class="status-dot"></span>
-        Ready
+        <span>Systems ready</span>
       </div>
     </header>
 
-    <div id="chat"></div>
+    <aside id="sidebar" aria-label="Chat history">
+      <div class="sidebar-heading">
+        <span class="eyebrow">WORKSPACE</span>
+        <span class="sidebar-caption">Your conversations</span>
+      </div>
 
-    <form id="form">
-      <input
-        id="q"
-        placeholder="Ask anything about your repository..."
-        autocomplete="off"
-        autofocus
-      />
+      <button id="new-chat" class="new-chat-button" type="button">
+        <span>Start a new session</span>
+      </button>
 
-      <button id="send" type="submit">Send ↗</button>
-    </form>
+      <div class="history-heading">
+        <span>RECENT ACTIVITY</span>
+        <span class="history-rule"></span>
+      </div>
+
+      <p id="side-error" role="alert"></p>
+      <ul id="conv-list"></ul>
+
+      <div class="sidebar-footer">
+        <div>
+          <strong>ForgeAgent</strong>
+          <span>Built to think in code.</span>
+        </div>
+        <span class="version-tag">LOCAL</span>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <div class="chat-topline">
+        <div class="breadcrumb">
+          <span>Workspace</span>
+        </div>
+        <div class="privacy-label"><span></span>PRIVATE SESSION</div>
+      </div>
+
+      <div id="chat" aria-live="polite"></div>
+
+      <div class="composer-dock">
+        <form id="form">
+          <input
+            id="q"
+            placeholder="Ask about your repository..."
+            autocomplete="off"
+            autofocus
+            aria-label="Message ForgeAgent"
+          />
+          <button id="send" type="submit">
+            <span>Send message</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 10h11M10 5l5 5-5 5" />
+            </svg>
+          </button>
+        </form>
+        <p class="composer-note">
+          ForgeAgent can make mistakes. Review generated changes before
+          approving.
+        </p>
+      </div>
+    </main>
 
     <script src="/static/app.js" defer></script>
   </body>
