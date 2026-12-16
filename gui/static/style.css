@@ -553,7 +553,7 @@ body {
   box-shadow: var(--shadow);
 }
 .card::before {
-  content: "FORGEAGENT Â· ACTION REQUIRED";
+  content: "FORGEAGENT · ACTION REQUIRED";
   display: block;
   color: var(--accent);
   font: 9px var(--mono);

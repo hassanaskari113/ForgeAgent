@@ -228,15 +228,17 @@ async function post(url, body) {
         if (event.type === "token") {
           if (!live) {
             live = add("", "bot");
-            wait.hidden = true;
+            if (wait) wait.hidden = true;
           }
           live.appendChild(document.createTextNode(event.text));
           chat.scrollTop = chat.scrollHeight;
         } else if (event.type === "step") {
           live?.remove();
           live = null;
-          wait.hidden = false;
-          wait.textContent = event.label;
+          if (wait) {
+            wait.hidden = false;
+            wait.textContent = event.label;
+          }
         } else if (event.type === "error") {
           throw new Error(event.message);
         } else {
@@ -424,9 +426,9 @@ form.addEventListener("submit", async (e) => {
   const baseShow = show;
   show = (result) => {
     baseShow(result);
-    if (result.type === "answer")
-      loadConversations(); // new or moved to top
-    else highlight();
+    // Answer OR approval: the server already created/updated the chat,
+    // so refresh the list in both cases (loadConversations also highlights).
+    loadConversations();
   };
 
   // ---- Helpers ----
@@ -444,10 +446,36 @@ form.addEventListener("submit", async (e) => {
 
   const urlFor = (id) => "/conversations/" + encodeURIComponent(id);
 
+  // Builds an SVG icon from one path, using DOM calls only (no innerHTML)
+  function icon(d) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    const attrs = {
+      viewBox: "0 0 24 24",
+      width: "17",
+      height: "17",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    };
+    for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  const PENCIL = "M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z";
+  const TRASH = "M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 11v5 M14 11v5";
+
   function button(text, label, onClick, className = "") {
     const b = document.createElement("button");
     b.type = "button";
-    if (text === "✎") { b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`; } else if (text === "🗑") { b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 11v5 M14 11v5"/></svg>`; } else { b.textContent = text; }
+    if (text === "✎") b.appendChild(icon(PENCIL));
+    else if (text === "🗑") b.appendChild(icon(TRASH));
+    else b.textContent = text;
     b.title = label;
     b.setAttribute("aria-label", label);
     b.className = className;
