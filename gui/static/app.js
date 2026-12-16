@@ -447,7 +447,7 @@ form.addEventListener("submit", async (e) => {
   function button(text, label, onClick, className = "") {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = text;
+    if (text === "✎") { b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`; } else if (text === "🗑") { b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 11v5 M14 11v5"/></svg>`; } else { b.textContent = text; }
     b.title = label;
     b.setAttribute("aria-label", label);
     b.className = className;
