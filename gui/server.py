@@ -4,14 +4,9 @@ import uuid
 from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))  # so "import graph" works when run from anywhere
-
+from fastapi import FastAPI, HTTPException
+import chat_store
 from contextlib import asynccontextmanager
-
-from fastapi import FastAPI
 from pydantic import BaseModel
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
@@ -19,6 +14,11 @@ from langgraph.types import Command
 import graph
 import mcp_client
 from llm import health_check
+
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # so "import graph" works when run from anywhere
+
 
 state = {"app": None}
 
@@ -47,6 +47,10 @@ class ResumeIn(BaseModel):
     answer: str  # "y", "n", or a note
 
 
+class RenameIn(BaseModel):
+    title: str
+
+
 async def _run(payload, thread_id: str) -> dict:
     cfg = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
     out = await state["app"].ainvoke(payload, cfg)
@@ -59,17 +63,41 @@ async def _run(payload, thread_id: str) -> dict:
             "card": v["card"],
             "thread_id": thread_id,
         }
-    return {
-        "type": "answer",
-        "text": out["messages"][-1].content,
-        "thread_id": thread_id,
-    }
+    text = out["messages"][-1].content
+    chat_store.add_message(thread_id, "assistant", text)
+    return {"type": "answer", "text": text, "thread_id": thread_id}
 
 
 @api.post("/ask")
 async def ask(body: AskIn):
     tid = body.thread_id or str(uuid.uuid4())
+    chat_store.create_conversation(tid, body.question[:40])
+    chat_store.add_message(tid, "user", body.question)
     return await _run({"messages": [HumanMessage(body.question)]}, tid)
+
+
+@api.get("/conversations")
+async def conversations():
+    return chat_store.list_conversations()
+
+
+@api.get("/conversations/{conv_id}/messages")
+async def conversation_messages(conv_id: str):
+    return chat_store.get_messages(conv_id)
+
+
+@api.patch("/conversations/{conv_id}")
+async def rename(conv_id: str, body: RenameIn):
+    if not chat_store.rename_conversation(conv_id, body.title.strip()[:80]):
+        raise HTTPException(404, "conversation not found")
+    return {"ok": True}
+
+
+@api.delete("/conversations/{conv_id}")
+async def delete(conv_id: str):
+    if not chat_store.delete_conversation(conv_id):
+        raise HTTPException(404, "conversation not found")
+    return {"ok": True}
 
 
 @api.post("/resume")
@@ -78,7 +106,6 @@ async def resume(body: ResumeIn):
 
 
 STATIC = Path(__file__).parent / "static"
-api.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @api.get("/")
