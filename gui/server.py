@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # so "import graph" works when run from anywhere
 
@@ -31,6 +32,9 @@ async def lifespan(_):
 
 
 api = FastAPI(title="ForgeAgent", lifespan=lifespan)
+api.mount(
+    "/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
+)
 
 
 class AskIn(BaseModel):
