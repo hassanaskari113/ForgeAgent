@@ -14,13 +14,25 @@ from langgraph.types import Command
 import graph
 import mcp_client
 from llm import health_check
-
+import json
+from fastapi.responses import FileResponse, StreamingResponse
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # so "import graph" works when run from anywhere
 
 
 state = {"app": None}
+
+STEP_LABELS = {
+    "build_spec": "Designing the tool...",
+    "retrieve": "Looking up examples...",
+    "write_code": "Writing code...",
+    "static_check": "Checking code safety...",
+    "sandbox_test": "Testing in sandbox...",
+    "fix_code": "Fixing code...",
+    "register": "Registering the tool...",
+    "reload": "Reloading tools...",
+}
 
 
 @asynccontextmanager
@@ -76,6 +88,11 @@ async def ask(body: AskIn):
     return await _run({"messages": [HumanMessage(body.question)]}, tid)
 
 
+@api.post("/resume")
+async def resume(body: ResumeIn):
+    return await _run(Command(resume=body.answer), body.thread_id)
+
+
 @api.get("/conversations")
 async def conversations():
     return chat_store.list_conversations()
@@ -100,9 +117,70 @@ async def delete(conv_id: str):
     return {"ok": True}
 
 
-@api.post("/resume")
-async def resume(body: ResumeIn):
-    return await _run(Command(resume=body.answer), body.thread_id)
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event)}\n\n"
+
+
+async def _stream(payload, thread_id: str):
+    cfg = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
+    app = state["app"]
+    try:
+        async for mode, chunk in app.astream(
+            payload, cfg, stream_mode=["messages", "updates"]
+        ):
+            if mode == "messages":
+                msg, meta = chunk
+                text = msg.content
+                if (
+                    meta.get("langgraph_node") == "agent"
+                    and isinstance(text, str)
+                    and text
+                ):
+                    yield _sse({"type": "token", "text": text})
+            else:  # "updates"
+                if "__interrupt__" in chunk:
+                    v = chunk["__interrupt__"][0].value
+                    yield _sse(
+                        {
+                            "type": "approval",
+                            "kind": v["type"],
+                            "card": v["card"],
+                            "thread_id": thread_id,
+                        }
+                    )
+                    return  # stream ends; /resume/stream opens a new one
+                for node in chunk:
+                    if node in STEP_LABELS:
+                        yield _sse(
+                            {"type": "step", "node": node, "label": STEP_LABELS[node]}
+                        )
+        snap = await app.aget_state(cfg)
+        text = snap.values["messages"][-1].content
+        chat_store.add_message(thread_id, "assistant", text)
+        yield _sse({"type": "answer", "text": text, "thread_id": thread_id})
+    except Exception as e:
+        yield _sse({"type": "error", "message": str(e)})
+
+
+def _sse_response(gen):
+    return StreamingResponse(
+        gen,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@api.post("/ask/stream")
+async def ask_stream(body: AskIn):
+    tid = body.thread_id or str(uuid.uuid4())
+    chat_store.create_conversation(tid, body.question[:40])
+    chat_store.add_message(tid, "user", body.question)
+    return _sse_response(_stream({"messages": [HumanMessage(body.question)]}, tid))
+
+
+@api.post("/resume/stream")
+async def resume_stream(body: ResumeIn):
+    return _sse_response(_stream(Command(resume=body.answer), body.thread_id))
 
 
 STATIC = Path(__file__).parent / "static"
