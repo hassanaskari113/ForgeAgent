@@ -522,16 +522,20 @@ body {
   margin-bottom: 5px;
 }
 .user::before {
-  content: "YOU:";
+  content: "You:";
   color: #d5ad78;
+  font-weight: 500 !important;
+  font-size: 12px !important;
 }
 .bot:not(.card):not(.thinking)::before {
-  content: "FORGEAGENT:";
+  content: "ForgeAgent:";
   color: var(--ok);
+  font-weight: 500 !important;
+  font-size: 12px !important;
 }
 .thinking {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-style: italic;
   background: transparent;
   border: 1px dashed var(--line-strong);
