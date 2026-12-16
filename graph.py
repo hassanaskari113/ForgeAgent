@@ -4,6 +4,7 @@ import json
 import rag
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import StateGraph, END
 
 from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
@@ -24,7 +25,7 @@ from mcp_client import reload as reload_mcp
 
 TOOLS_DIR = Path(__file__).parent / "tools"
 FIXTURES = Path(__file__).parent / "fixtures"
-DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.85"))
+DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.80"))
 
 JUDGE_PROMPT = (
     "Existing tool:\n{old}\n\nNew tool request:\n{new}\n\n"
@@ -36,6 +37,7 @@ JUDGE_PROMPT = (
 
 
 SYSTEM_PROMPT = (
+    "Only answer questions about the analyzed repository. For anything else (general knowledge, trivia), say briefly that you can only answer questions about this repo, and do not call any tool."
     "You analyze one code repository using the tools you are given. "
     "Always use a tool to get facts; never guess or count by hand. "
     "File paths use '/'. Keep answers short and exact. "
@@ -73,7 +75,9 @@ Contract:
 - Every test must have a non-empty expected dict with exact values you verified by hand from the fixture.
 - If a test expects a per-file dict, it must list EVERY path in the snapshot, including files whose content is None (value 0).
 - Tests run on the FIXTURE files shown below. Use their exact paths in expected, and work out expected values by reading those files line by line. Never invent file names.
-Also write tests. Each test: name, fixture "tiny_repo_v1", params, expected (dict), match "subset".
+- Do NOT wrap analyze() in try/except and do NOT return an "error" key. Let exceptions propagate so the sandbox can report the real error.
+Also write tests. Each test: name, fixture, params, expected (dict), match "subset".
+Fixture must be "tiny_repo_v1" (files only, NO git history) or "tiny_repo_v2" (a git repo with 3 commits, no TODO comments: use it for ANY question about commits, authors or file history).
 Expected values must be ones you can verify by hand from the fixture.
 
 Tool to build:
@@ -84,7 +88,7 @@ Examples of known-good tool files:
 {feedback}"""
 
 
-MIN_DOC_SCORE = 0.3
+MIN_DOC_SCORE = 0.12
 _docs_ready = False
 
 
@@ -109,11 +113,14 @@ def request_new_tool(**kwargs) -> str:
     return "forge requested"  # never actually executed
 
 
+ROOT = Path(__file__).resolve().parent
+
+
 def _ensure_docs_indexed() -> bool:
     global _docs_ready
     if _docs_ready:
         return True
-    repo = os.getenv("REPO_PATH")
+    repo = os.getenv("REPO_PATH") or str(ROOT / "fixtures" / "tiny_repo_v1")
     if not repo:
         return False
     rag.index_repo_docs(load_snapshot(repo))
@@ -290,9 +297,14 @@ def route_approve_spec(state: ForgeState) -> str:
 
 
 async def fail_gracefully(state: ForgeState) -> dict:
-    print(
-        "FORGE FAILED:", state.get("status"), "|", state.get("last_error"), flush=True
-    )
+    if os.getenv("FORGE_DEBUG") == "1":
+        print(
+            "FORGE FAILED:",
+            state.get("status"),
+            "|",
+            state.get("last_error"),
+            flush=True,
+        )
     spec = state.get("spec")
     name = spec.name if spec else None
     if state.get("status") == "declined":
@@ -331,6 +343,26 @@ async def retrieve_context(state: ForgeState) -> dict:
             fixture.append(
                 f"--- {f['path']} --- (content is None, skipped by the loader)"
             )
+    snap2 = _snapshot("tiny_repo_v2")
+    fixture.append(
+        "\n=== FIXTURE tiny_repo_v2 (git repo, use for commit/author/history questions) ==="
+    )
+    fixture.append(
+        "All paths in snapshot['files']: "
+        + ", ".join(f["path"] for f in snap2["files"])
+    )
+    for f in snap2["files"]:
+        if f.get("content") is not None:
+            fixture.append(f"--- {f['path']} ---\n{f['content']}")
+    fixture.append(
+        "snapshot['git']['commits'] (newest first), each with hash, author, date, "
+        "message and files [{path, added, deleted}]:"
+    )
+    for c in snap2["git"]["commits"]:
+        files = ", ".join(
+            f"{x['path']} (+{x['added']}/-{x['deleted']})" for x in c["files"]
+        )
+        fixture.append(f"{c['author']} | {c['date']} | {c['message']} | {files}")
     return {"examples": "\n\n".join(examples) + "\n".join(fixture)}
 
 
@@ -358,6 +390,12 @@ async def write_code(state: ForgeState) -> dict:
 
 
 def _snapshot(fixture: str) -> dict:
+    if (
+        fixture == "tiny_repo_v2"
+    ):  # generated git repo (see fixtures/make_git_fixture.py)
+        from fixtures.make_git_fixture import make_tiny_repo_v2
+
+        return load_snapshot(make_tiny_repo_v2())
     return load_snapshot(str(FIXTURES / fixture))
 
 
@@ -504,6 +542,14 @@ def route_fail(state: ForgeState) -> str:
     return "agent" if state.get("status") == "declined" else "end"
 
 
+serde = JsonPlusSerializer(
+    allowed_msgpack_modules=[
+        ("schemas", "ToolSpec"),
+        ("schemas", "ForgeBundle"),
+    ]
+)
+
+
 def build_graph():
     g = StateGraph(ForgeState)
     g.add_node("agent", agent_node)
@@ -558,4 +604,4 @@ def build_graph():
         "fail", route_fail, {"agent": "agent", "end": END}
     )  # agent answers with existing tools
 
-    return g.compile(checkpointer=MemorySaver())
+    return g.compile(checkpointer=MemorySaver(serde=serde))

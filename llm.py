@@ -2,16 +2,18 @@ import os
 import time
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from langchain.chat_models import init_chat_model
 import asyncio
 
 load_dotenv()
 
 
 def _client(prefix: str, temperature: float, timeout: int) -> ChatOpenAI:
-    return ChatOpenAI(
+    return init_chat_model(
         base_url=os.environ[f"{prefix}_BASE_URL"],
         api_key=os.environ[f"{prefix}_API_KEY"],
         model=os.environ[f"{prefix}_MODEL"],
+        model_provider="openai",
         temperature=temperature,
         timeout=timeout,
         max_retries=1,  # low on purpose: the backup handles failures
@@ -41,6 +43,7 @@ async def apace(seconds: float = 1.5):
 
 def health_check():
     """Call the primary once; fail fast with a clear message."""
+    print("Checking Health.....")
     try:
         _client("AGENT", 0, 20).invoke("Reply with OK")
         print("LLM health check: OK")

@@ -61,7 +61,9 @@ def load_snapshot(repo_path: str) -> dict:
                 try:
                     with open(full, "r", encoding="utf-8") as f:
                         content = f.read(MAX_CONTENT)
-                    lines = content.count("\n") + 1
+                    lines = content.count("\n") + (
+                        0 if (not content or content.endswith("\n")) else 1
+                    )
                 except (UnicodeDecodeError, OSError):
                     content, lines = None, 0  # binary or unreadable
 
@@ -87,6 +89,20 @@ def load_snapshot(repo_path: str) -> dict:
 
 
 def load_git_history(repo_path: str, max_commits: int = 200) -> list[dict]:
+    try:
+        top = subprocess.run(
+            ["git", "-C", repo_path, "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return []  # not a git repo, or git missing
+    if os.path.normcase(os.path.realpath(top)) != os.path.normcase(
+        os.path.realpath(repo_path)
+    ):
+        return []  # repo_path is inside another repo: its history is not ours
     try:
         out = subprocess.run(
             [

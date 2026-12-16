@@ -1,0 +1,5 @@
+{
+  "dependencies": ["."],
+  "graphs": { "forgeagent": "./studio_graph.py:make_graph" },
+  "env": ".env"
+}
