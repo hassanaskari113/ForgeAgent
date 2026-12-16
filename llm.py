@@ -43,6 +43,7 @@ async def apace(seconds: float = 1.5):
 
 def health_check():
     """Call the primary once; fail fast with a clear message."""
+    print("Checking Health.....")
     try:
         _client("AGENT", 0, 20).invoke("Reply with OK")
         print("LLM health check: OK")

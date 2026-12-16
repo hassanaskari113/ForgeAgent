@@ -37,6 +37,7 @@ JUDGE_PROMPT = (
 
 
 SYSTEM_PROMPT = (
+    "Only answer questions about the analyzed repository. For anything else (general knowledge, trivia), say briefly that you can only answer questions about this repo, and do not call any tool."
     "You analyze one code repository using the tools you are given. "
     "Always use a tool to get facts; never guess or count by hand. "
     "File paths use '/'. Keep answers short and exact. "
