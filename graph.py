@@ -2,30 +2,31 @@ import registry
 import os
 import json
 import rag
-from langchain_core.messages import ToolMessage
+from pathlib import Path
+
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import StateGraph, END
-
-from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
-
-
-from llm import agent_with_tools, apace
-from mcp_client import TOOLS
+from langchain_core.messages import SystemMessage, AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
-from schemas import ToolSpec, ForgeState
-from pydantic import ValidationError
 from langgraph.types import interrupt
-from pathlib import Path
-from llm import agent_llm, builder_structured
-from schemas import ForgeBundle, TestCase
-import sandbox
-from repo_loader import load_snapshot
-from mcp_client import reload as reload_mcp
 
-TOOLS_DIR = Path(__file__).parent / "tools"
-FIXTURES = Path(__file__).parent / "fixtures"
+
+from schemas import ToolSpec, ForgeState, ForgeBundle, TestCase
+from llm import agent_with_tools, apace, agent_llm, builder_structured
+from mcp_client import TOOLS
+from mcp_client import reload as reload_mcp
+from pydantic import ValidationError
+from repo_loader import load_snapshot
+from functools import lru_cache
+import sandbox
+
+ROOT = Path(__file__).resolve().parent
+TOOLS_DIR = ROOT / "tools"
+FIXTURES = ROOT / "fixtures"
 DUP_THRESHOLD = float(os.getenv("DUP_THRESHOLD", "0.80"))
+MIN_DOC_SCORE = 0.12
+_docs_ready = False
 
 JUDGE_PROMPT = (
     "Existing tool:\n{old}\n\nNew tool request:\n{new}\n\n"
@@ -36,25 +37,32 @@ JUDGE_PROMPT = (
 )
 
 
-SYSTEM_PROMPT = (
-    "Only answer questions about the analyzed repository. For anything else (general knowledge, trivia), say briefly that you can only answer questions about this repo, and do not call any tool."
-    "You analyze one code repository using the tools you are given. "
-    "Always use a tool to get facts; never guess or count by hand. "
-    "File paths use '/'. Keep answers short and exact. "
-    "You can only READ the repo. You cannot edit files; say so if asked. "
-    "If NO existing tool can compute the answer directly (for example counting "
-    "TODO comments, or any search or statistic), you MUST call request_new_tool. "
-    "Reading files one by one and counting yourself is not allowed."
-    "When you request a tool, make it specific to the question (for example "
-    "count_todo_comments, counting only real comments, not text inside strings) "
-    "and name result keys clearly, such as total and by_file."
-    "Only add parameters the question needs; a simple count needs none."
-    "For questions about what the project is, how it works or what its "
-    "docs and comments say, use search_repo_docs; do NOT forge a tool for that."
-    " If list_files or count_lines_by_language already returns the data "
-    "(file counts, line counts per file or per language), use them and do "
-    "the simple counting or comparison yourself. Forge a tool only for "
-    "analysis of file CONTENT or data the seed tools do not return."
+SYSTEM_PROMPT = " ".join(  # noqa: FLY002
+    [
+        "Only answer questions about the analyzed repository. For anything else "  # noqa: ISC004
+        "(general knowledge, trivia), say briefly that you can only answer "
+        "questions about this repo, and do not call any tool.",
+        "Answer only the user's latest question. Do not repeat earlier answers.",
+        "You analyze one code repository using the tools you are given.",
+        "Always use a tool to get facts; never guess or count by hand.",
+        "File paths use '/'. Keep answers short and exact.",
+        "You can only READ the repo. You cannot edit files; say so if asked.",
+        "If NO existing tool can compute the answer directly (for example counting "  # noqa: ISC004
+        "TODO comments, or any search or statistic), you MUST call request_new_tool. "
+        "Reading files one by one and counting yourself is not allowed.",
+        "When you request a tool, make it specific to the question (for example "  # noqa: ISC004
+        "count_todo_comments, counting only real comments, not text inside strings) "
+        "and name result keys clearly, such as total and by_file.",
+        "Only add parameters the question needs; a simple count needs none.",
+        "For questions about what the project is, how it works or what its docs "  # noqa: ISC004
+        "and comments say, use search_repo_docs; do NOT forge a tool for that.",
+        "If list_files or count_lines_by_language already returns the data (file "  # noqa: ISC004
+        "counts, line counts per file or per language), use them and do the simple "
+        "counting or comparison yourself. Forge a tool only for analysis of file "
+        "CONTENT or data the seed tools do not return.",
+        "If tool creation was declined, do not request the same tool again; answer "  # noqa: ISC004
+        "with existing tools or say you cannot answer.",
+    ]
 )
 
 
@@ -88,10 +96,6 @@ Examples of known-good tool files:
 {feedback}"""
 
 
-MIN_DOC_SCORE = 0.12
-_docs_ready = False
-
-
 async def _same_job(old_name, old_desc, spec) -> bool:
     prompt = JUDGE_PROMPT.format(
         old=f"{old_name}: {old_desc}",
@@ -113,16 +117,11 @@ def request_new_tool(**kwargs) -> str:
     return "forge requested"  # never actually executed
 
 
-ROOT = Path(__file__).resolve().parent
-
-
 def _ensure_docs_indexed() -> bool:
     global _docs_ready
     if _docs_ready:
         return True
     repo = os.getenv("REPO_PATH") or str(ROOT / "fixtures" / "tiny_repo_v1")
-    if not repo:
-        return False
     rag.index_repo_docs(load_snapshot(repo))
     _docs_ready = True
     return True
@@ -196,16 +195,39 @@ def _forge_call(state):
     return None
 
 
+def _latest_question(messages) -> str:
+    for m in reversed(messages):
+        if m.type == "human" and not m.additional_kwargs.get("internal"):
+            return m.content
+    return ""
+
+
+def _others(state, call) -> list:
+    """Reply to every tool call except the forge call."""
+    return [
+        ToolMessage(
+            content="Skipped: handle one tool request at a time.",
+            tool_call_id=c["id"],
+        )
+        for c in state["messages"][-1].tool_calls
+        if c["id"] != call["id"]
+    ]
+
+
 async def build_spec(state: ForgeState) -> dict:
     call = _forge_call(state)
-    question = next((m.content for m in state["messages"] if m.type == "human"), "")
+    question = _latest_question(state["messages"])
     reply = ToolMessage(content="", tool_call_id=call["id"])
 
     try:
         spec = ToolSpec(**call["args"])
     except ValidationError as e:
         reply.content = f"Invalid tool spec: {e}. Fix it or answer without a tool."
-        return {"messages": [reply], "status": "answering", "duplicate_of": None}
+        return {
+            "messages": [reply] + _others(state, call),
+            "status": "answering",
+            "duplicate_of": None,
+        }
 
     spec_dict = spec.model_dump()
     h = registry.spec_hash(spec_dict)
@@ -232,7 +254,11 @@ async def build_spec(state: ForgeState) -> dict:
     if dup:
         registry.log_run(question, spec.name, spec_dict, 0, "duplicate_skipped")
         reply.content = f"Tool {dup} already does this, use it."
-        return {"messages": [reply], "status": "answering", "duplicate_of": dup}
+        return {
+            "messages": [reply] + _others(state, call),
+            "status": "answering",
+            "duplicate_of": dup,
+        }
 
     if cached:
         bundle = ForgeBundle(
@@ -243,7 +269,7 @@ async def build_spec(state: ForgeState) -> dict:
             "code approval is still required."
         )
         return {
-            "messages": [reply],
+            "messages": [reply] + _others(state, call),
             "question": question,
             "spec": spec,
             "bundle": bundle,
@@ -256,7 +282,7 @@ async def build_spec(state: ForgeState) -> dict:
 
     reply.content = "Spec accepted. Waiting for approval."
     return {
-        "messages": [reply],
+        "messages": [reply] + _others(state, call),
         "question": question,
         "spec": spec,
         "status": "forging",
@@ -385,10 +411,14 @@ async def write_code(state: ForgeState) -> dict:
     try:
         bundle = await builder_structured(ForgeBundle).ainvoke(prompt)
     except Exception as e:
-        return {"last_error": f"schema_mismatch: builder output invalid: {e}"}
+        return {
+            "bundle": None,
+            "last_error": f"schema_mismatch: builder output invalid: {e}",
+        }
     return {"bundle": bundle, "last_error": ""}
 
 
+@lru_cache(maxsize=None)
 def _snapshot(fixture: str) -> dict:
     if (
         fixture == "tiny_repo_v2"
@@ -533,9 +563,9 @@ async def reload_tools(state: ForgeState) -> dict:
     name = state["tool_name"]
     note = (
         f"Tool {name} is now available. "
-        f"Use it to answer the original question: {state.get('question', '')}"
+        f"Use it to answer the user's latest question: {state.get('question', '')}"
     )
-    return {"messages": [HumanMessage(note)]}
+    return {"messages": [HumanMessage(note, additional_kwargs={"internal": True})]}
 
 
 def route_fail(state: ForgeState) -> str:
