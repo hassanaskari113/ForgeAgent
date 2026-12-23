@@ -4,6 +4,9 @@
 
 Built with LangGraph, LangChain, MCP (FastMCP), RAG and FastAPI.
 
+![Python](https://img.shields.io/badge/Python-3.x-blue)
+![LangGraph](https://img.shields.io/badge/LangGraph-Agent-green)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)
 ## Team
 
 | Name | Roll No. |
