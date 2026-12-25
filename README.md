@@ -7,6 +7,7 @@ Built with LangGraph, LangChain, MCP (FastMCP), RAG and FastAPI.
 ![Python](https://img.shields.io/badge/Python-3.x-blue)
 ![LangGraph](https://img.shields.io/badge/LangGraph-Agent-green)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)
+
 ## Team
 
 | Name | Roll No. |
@@ -125,7 +126,9 @@ forge_agent/
   .env.example       template for settings (copy to .env)
 ```
 
-## 7. Setup (Windows, PowerShell)
+## 7. Setup
+
+Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/hassanaskari113/ForgeAgent.git
@@ -134,6 +137,13 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
+```
+
+On macOS/Linux, replace the activate and copy commands with:
+
+```bash
+source .venv/bin/activate
+cp .env.example .env
 ```
 
 Edit `.env` and fill in:
@@ -150,6 +160,8 @@ Never commit `.env`.
 ## 8. Usage
 
 **CLI**
+
+Run these from the project root with the virtual environment activated.
 
 ```powershell
 python main.py "How many TODO comments are there?"
