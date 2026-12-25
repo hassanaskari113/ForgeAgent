@@ -7,7 +7,6 @@ import asyncio
 
 load_dotenv()
 
-
 def _client(prefix: str, temperature: float, timeout: int) -> ChatOpenAI:
     return init_chat_model(
         base_url=os.environ[f"{prefix}_BASE_URL"],
